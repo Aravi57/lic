@@ -36,6 +36,7 @@ export function dueStatus(p, today) {
   if (p.maturity_date && p.maturity_date <= today
     && (!p.next_due || premiumsDone(p) || p.next_due > addMonths(p.maturity_date, -6))) return 'matured';
   if (!p.next_due || premiumsDone(p)) return null;
+  if (p.next_due <= addMonths(today, -60)) return 'paidup'; // unpaid for 5 years
   if (p.next_due <= addMonths(today, -6)) return 'lapsed'; // unpaid for 6 months
   const days = daysBetween(today, p.next_due);
   if (days < -graceDays(p.mode)) return 'late';
@@ -45,8 +46,9 @@ export function dueStatus(p, today) {
   return 'later';
 }
 
-// LIC allows a lapsed policy to be revived within 5 years of the first unpaid premium.
-export const revivable = (p, today) => p.next_due > addMonths(today, -60);
+export const CLAIMS = { maturity: 'Maturity claim', sb: 'SB claim', surrender: 'Surrender', death: 'Death claim' };
+// An SB (survival benefit) payout leaves the policy running; the others end it.
+export const endsPolicy = type => type !== 'sb';
 
 // Days until the next anniversary of a date (birthday).
 export function daysToAnniversary(date, today) {
@@ -66,7 +68,7 @@ export function waNumber(phone) {
 
 // ---------- backup and restore ----------
 const CLIENT_FIELDS = ['name', 'phone', 'dob', 'address', 'notes'];
-const POLICY_FIELDS = ['policy_no', 'plan', 'sum_assured', 'premium', 'mode', 'start_date', 'maturity_date', 'next_due', 'closed'];
+const POLICY_FIELDS = ['claims', 'policy_no', 'plan', 'sum_assured', 'premium', 'mode', 'start_date', 'maturity_date', 'next_due', 'closed'];
 const pick = (row, fields) => Object.fromEntries(fields.map(f => [f, row[f] ?? null]));
 
 export function makeBackup(data, now = new Date()) {
@@ -110,7 +112,9 @@ export function planRestore(backup, current) {
     if (numbers.has(p.policy_no)) fail(`policy ${p.policy_no} appears twice.`);
     numbers.add(p.policy_no);
     const match = current.policies.find(x => x.policy_no === p.policy_no);
-    return { id: target(match), client_id: ids.get(p.client_id), ...pick(p, POLICY_FIELDS), closed: Boolean(p.closed) };
+    // A backup made before claims were recorded must not erase them.
+    const claims = Array.isArray(p.claims) ? p.claims : match?.claims ?? [];
+    return { id: target(match), client_id: ids.get(p.client_id), ...pick(p, POLICY_FIELDS), claims, closed: Boolean(p.closed) };
   });
   return { clients, policies, added, updated };
 }

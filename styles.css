@@ -70,6 +70,13 @@ a.stat.maturing { border-color: #c3d0ee; }
 .matured .badge { background: #e6ecfa; color: #2a4a8f; }
 .stat.overdue strong, .stat.lapsed strong { color: var(--red); }
 .stat.week strong { color: var(--amber); }
+.stats > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.paidup .badge { background: #eceeeb; color: var(--muted); }
+.claim { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 10px 0 0; font-size: .9rem; }
+fieldset { border: 0; padding: 0; margin: 0 0 12px; }
+legend { font-size: .85rem; font-weight: 500; margin-bottom: 8px; }
+fieldset label.check { min-height: 40px; margin: 0; font-size: 1rem; font-weight: 400; }
+fieldset label.check input { margin: 0; }
 .notice { display: block; background: var(--amber-tint); color: var(--amber); border-radius: 12px; padding: 12px 16px; margin-bottom: 12px; text-decoration: none; font-size: .9rem; }
 details { margin-top: 28px; }
 summary { padding: 14px 16px; font-weight: 600; font-size: .95rem; cursor: pointer; margin-bottom: 10px; }

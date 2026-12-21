@@ -1,6 +1,6 @@
 import { cloudStore } from './store.js';
 import { readPdf, parseRegister, planImport } from './import.js';
-import { iso, daysBetween, dueStatus, revivable, nextDueAfterPayment, daysToAnniversary, waNumber, makeBackup, planRestore, MONTHS } from './logic.js';
+import { iso, daysBetween, dueStatus, CLAIMS, endsPolicy, nextDueAfterPayment, daysToAnniversary, waNumber, makeBackup, planRestore, MONTHS } from './logic.js';
 
 const app = document.querySelector('#app');
 const bar = document.querySelector('#bar');
@@ -112,21 +112,24 @@ function dueCard(p) {
   const c = client(p.client_id);
   const n = daysBetween(today(), p.next_due);
   const status = dueStatus(p, today());
-  const when = status === 'lapsed' ? 'Lapsed' : n < 0 ? `${plural(-n, 'day')} late` : n === 0 ? 'Due today' : `In ${plural(n, 'day')}`;
-  const message = status === 'lapsed'
+  const stopped = status === 'lapsed' || status === 'paidup';
+  const when = status === 'paidup' ? 'Paid up' : status === 'lapsed' ? 'Lapsed' : n < 0 ? `${plural(-n, 'day')} late` : n === 0 ? 'Due today' : `In ${plural(n, 'day')}`;
+  const message = status === 'paidup'
+    ? `Dear ${c.name}, your policy ${p.policy_no} is paid up, with premiums unpaid since ${date(p.next_due)}. Please contact me about its value.`
+    : status === 'lapsed'
     ? `Dear ${c.name}, your policy ${p.policy_no} has lapsed, with premiums unpaid since ${date(p.next_due)}. Please contact me about reviving it.`
     : `Dear ${c.name}, the premium of ${money(p.premium)} for policy ${p.policy_no} ${n < 0 ? 'was' : 'is'} due on ${date(p.next_due)}. Please arrange the payment. Thank you.`;
   return `<article class="card ${status}">
     <div class="split">${who(c, `${esc(p.policy_no)} · ${esc(p.mode)}`)}<strong class="amount">${money(p.premium)}</strong></div>
-    <p class="meta"><span class="badge">${when}</span> ${status === 'lapsed' ? `Unpaid since ${date(p.next_due)}${revivable(p, today()) ? '' : ' · revival period over'}` : date(p.next_due)}${p.plan ? ` · plan ${esc(p.plan)}` : ''}</p>
-    <footer>${contact(c, message)}<button class="soft" data-act="paid" data-id="${esc(p.id)}">Mark paid</button></footer>
+    <p class="meta"><span class="badge">${when}</span> ${stopped ? `Unpaid since ${date(p.next_due)}` : date(p.next_due)}${p.plan ? ` · plan ${esc(p.plan)}` : ''}</p>
+    <footer>${contact(c, message)}${status === 'paidup' ? '' : `<button class="soft" data-act="paid" data-id="${esc(p.id)}">Mark paid</button>`}</footer>
   </article>`;
 }
 
 function dueScreen() {
   const sorted = [...data.policies].sort((a, b) => String(a.next_due).localeCompare(String(b.next_due)));
   const byStatus = key => sorted.filter(p => dueStatus(p, today()) === key);
-  const lists = Object.fromEntries(['overdue', 'week', 'month', 'late', 'lapsed'].map(k => [k, byStatus(k)]));
+  const lists = Object.fromEntries(['overdue', 'week', 'month', 'late', 'lapsed', 'paidup'].map(k => [k, byStatus(k)]));
   const soon = [...lists.overdue, ...lists.week, ...lists.month];
   const first = profile().name?.split(' ')[0];
   const stat = (key, label) => `<div class="stat ${key}"><strong>${lists[key].length}</strong>${label}</div>`;
@@ -140,6 +143,7 @@ function dueScreen() {
     </section>
     <div class="stats">${stat('overdue', 'In grace')}${stat('week', 'Next 7 days')}
       <a class="stat lapsed" href="#lapsed"><strong>${lists.lapsed.length}</strong>Lapsed ›</a>
+      <a class="stat paidup" href="#paidup"><strong>${lists.paidup.length}</strong>Paid up ›</a>
       <a class="stat maturing" href="#maturing"><strong>${maturingWithin(7).length}</strong>Maturing in 7 days ›</a></div>
     ${data.clients.length ? '' : '<div class="panel center"><p>No clients yet.</p><a class="btn primary" href="#settings">Import your policy register</a></div>'}
     ${group('overdue', 'Overdue, in grace period')}${group('week', 'Next 7 days')}${group('month', 'Next 30 days')}
@@ -150,18 +154,26 @@ function dueScreen() {
 // Most recently lapsed first: those are the easiest to revive.
 function lapsedScreen() {
   const list = data.policies.filter(p => dueStatus(p, today()) === 'lapsed').sort((a, b) => b.next_due.localeCompare(a.next_due));
-  const open = list.filter(p => revivable(p, today())).length;
   return `<a class="back" href="#due">← Due</a>
     <h1>Lapsed policies <span class="muted">${list.length}</span></h1>
-    <p class="muted">Premium unpaid for 6 months or more. ${open} can still be revived.</p>
+    <p class="muted">Premium unpaid for 6 months to 5 years. These can still be revived.</p>
     ${list.map(dueCard).join('') || '<p class="empty">No lapsed policies.</p>'}`;
+}
+
+function paidupScreen() {
+  const list = data.policies.filter(p => dueStatus(p, today()) === 'paidup').sort((a, b) => b.next_due.localeCompare(a.next_due));
+  return `<a class="back" href="#due">← Due</a>
+    <h1>Paid up policies <span class="muted">${list.length}</span></h1>
+    <p class="muted">Premium unpaid for 5 years or more from the due date.</p>
+    ${list.map(dueCard).join('') || '<p class="empty">No paid up policies.</p>'}`;
 }
 
 // Status line shown on a policy under its client.
 function policyState(p) {
   const status = dueStatus(p, today());
   if (status === 'matured') return { status, badge: 'Matured', note: `Matured on ${date(p.maturity_date)}. Check that the maturity claim has been settled.` };
-  if (status === 'lapsed') return { status, badge: 'Lapsed', note: `Premium unpaid since ${date(p.next_due)}. ${revivable(p, today()) ? 'It may still be revived.' : 'The 5-year revival period is over.'}` };
+  if (status === 'lapsed') return { status, badge: 'Lapsed', note: `Premium unpaid since ${date(p.next_due)}. It may still be revived.` };
+  if (status === 'paidup') return { status, badge: 'Paid up', note: `Premium unpaid since ${date(p.next_due)}, more than 5 years.` };
   return { status: '', badge: p.closed ? 'Closed' : '', note: '' };
 }
 
@@ -206,7 +218,9 @@ function clientScreen(id) {
       ${state.note ? `<p class="meta">${state.note}</p>` : ''}
       <dl>${detail('Plan', esc(p.plan || '–'))}${detail('Paid', esc(p.mode))}${detail('Sum assured', p.sum_assured ? money(p.sum_assured) : '–')}
         ${detail('Started', date(p.start_date))}${detail('Next due', date(p.next_due))}${detail('Matures', date(p.maturity_date))}</dl>
-      <footer><button data-act="policy" data-client="${esc(id)}" data-id="${esc(p.id)}">Edit</button></footer>
+      ${(p.claims ?? []).map((claim, i) => `<p class="claim"><span><b>${esc(CLAIMS[claim.type] ?? 'Claim')}</b> · ${date(claim.date)}</span>
+        <button class="link" data-act="unclaim" data-id="${esc(p.id)}" data-index="${i}">Remove</button></p>`).join('')}
+      <footer><button class="soft" data-act="claim" data-id="${esc(p.id)}">Claim</button><button data-act="policy" data-client="${esc(id)}" data-id="${esc(p.id)}">Edit</button></footer>
     </article>`; }).join('') || '<p class="empty">No policies yet.</p>'}`;
 }
 
@@ -280,7 +294,7 @@ function settingsScreen() {
 
 function render() {
   const [view, id] = location.hash.slice(1).split('/');
-  const screen = { clients: clientsScreen, client: clientScreen, dates: datesScreen, settings: settingsScreen, lapsed: lapsedScreen, maturing: maturingScreen }[view] ?? dueScreen;
+  const screen = { clients: clientsScreen, client: clientScreen, dates: datesScreen, settings: settingsScreen, lapsed: lapsedScreen, paidup: paidupScreen, maturing: maturingScreen }[view] ?? dueScreen;
   app.innerHTML = screen(id);
   const name = profile().name || 'Set up profile';
   document.querySelector('#who').innerHTML = `<span class="avatar small" aria-hidden="true">${esc(profile().name ? initials(name) : '+')}</span><span>${esc(name)}</span>`;
@@ -343,6 +357,40 @@ function policyForm(clientId, p = {}) {
     field('Maturity date', 'maturity_date', p.maturity_date, 'type="date"') +
     `<label class="check"><input type="checkbox" name="closed" ${p.closed ? 'checked' : ''}> Closed (matured, surrendered or claimed)</label>`,
     p, v => ({ ...v, client_id: clientId, next_due: v.mode === 'single' ? null : v.next_due || (p.id ? null : v.start_date) }));
+}
+
+// ---------- claims ----------
+function claimForm(p) {
+  sheet.innerHTML = `<form><h2>Claim on policy ${esc(p.policy_no)}</h2>
+    <fieldset><legend>Type of claim</legend>${Object.entries(CLAIMS).map(([type, label]) => `<label class="check"><input type="radio" name="type" value="${type}" required> ${label}</label>`).join('')}</fieldset>
+    ${field('Claim date', 'date', today(), 'type="date" required')}
+    <p class="fine">This records the claim here. It does not send anything to LIC. Every type except SB claim closes the policy.</p>
+    <div class="actions"><button class="primary">Save claim</button><button type="button" data-act="close">Cancel</button></div></form>`;
+  sheet.querySelector('form').onsubmit = async e => {
+    e.preventDefault();
+    const { type, date: claimed } = Object.fromEntries(new FormData(e.target));
+    const save = e.target.querySelector('.primary');
+    save.disabled = true;
+    try {
+      await store.save('policies', { ...p, claims: [...(p.claims ?? []), { type, date: claimed }], closed: p.closed || endsPolicy(type) });
+      data = await store.load();
+      sheet.close();
+      render();
+      toast('Claim saved.');
+    } catch (err) { save.disabled = false; toast(explain(err)); }
+  };
+  sheet.showModal();
+}
+
+async function removeClaim(p, index) {
+  const gone = p.claims[index];
+  if (!confirm(`Remove the ${CLAIMS[gone.type] ?? 'claim'} dated ${date(gone.date)}?`)) return;
+  const claims = p.claims.filter((_, i) => i !== index);
+  // Reopen the policy if this claim was what closed it.
+  const closed = endsPolicy(gone.type) ? claims.some(c => endsPolicy(c.type)) : p.closed;
+  await store.save('policies', { ...p, claims, closed });
+  data = await store.load();
+  render();
 }
 
 // ---------- backup and restore ----------
@@ -422,6 +470,8 @@ document.addEventListener('click', async e => {
     }
     if (act === 'client') clientForm(client(id));
     if (act === 'policy') policyForm(el.dataset.client, data.policies.find(p => p.id === id));
+    if (act === 'claim') claimForm(data.policies.find(p => p.id === id));
+    if (act === 'unclaim') await removeClaim(data.policies.find(p => p.id === id), Number(el.dataset.index));
     if (act === 'paid') {
       const p = data.policies.find(p => p.id === id);
       const next = nextDueAfterPayment(p);

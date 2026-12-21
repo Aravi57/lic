@@ -43,3 +43,6 @@ create policy la_policies_own on public.la_policies for all to authenticated
 
 revoke all on public.la_clients, public.la_policies from anon, authenticated;
 grant select, insert, update, delete on public.la_clients, public.la_policies to authenticated;
+
+-- Claims recorded on a policy: [{"type": "sb", "date": "2026-01-31"}]
+alter table public.la_policies add column claims jsonb not null default '[]'::jsonb check (jsonb_typeof(claims) = 'array');

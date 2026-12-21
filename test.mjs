@@ -25,16 +25,20 @@ assert.notEqual(empty.clients[0].id, 'c1'); // never reuse ids that may belong t
 const same = planRestore(file, saved);
 assert.deepEqual([same.added, same.updated, same.clients[0].id, same.policies[0].id], [0, 2, 'c1', 'p1']);
 assert.equal(planRestore(file, empty).added, 0); // restoring twice adds nothing
+const claimed = { ...saved, policies: [{ ...saved.policies[0], claims: [{ type: 'sb', date: '2026-01-01' }] }] };
+assert.equal(planRestore(makeBackup(claimed), saved).policies[0].claims.length, 1);
+delete file.policies[0].claims; // a backup from before claims
+assert.equal(planRestore(file, claimed).policies[0].claims.length, 1);
 assert.throws(() => planRestore({ clients: [] }, saved), /not a backup/);
 assert.throws(() => planRestore({ ...file, clients: [] }, saved), /no client/);
 assert.throws(() => planRestore({ ...file, policies: [file.policies[0], file.policies[0]] }, saved), /twice/);
-assert.deepEqual([s('2026-06-22'), s('2026-06-21'), s('2020-01-01')], ['late', 'lapsed', 'lapsed']);
+assert.deepEqual([s('2026-06-22'), s('2026-06-21'), s('2021-12-22'), s('2021-12-21')], ['late', 'lapsed', 'lapsed', 'paidup']);
 const st = o => dueStatus({ mode: 'yearly', start_date: '2000-03-28', ...o }, '2026-12-21');
 assert.equal(st({ maturity_date: '2021-03-28', next_due: null }), 'matured');
 assert.equal(st({ maturity_date: '2021-03-28', next_due: '2021-03-28' }), 'matured'); // paid to the end
-assert.equal(st({ maturity_date: '2021-03-28', next_due: '2008-03-28' }), 'lapsed'); // stopped paying long before
+assert.equal(st({ maturity_date: '2021-03-28', next_due: '2008-03-28' }), 'paidup'); // stopped paying long before
 assert.equal(st({ plan: '936/40/15', maturity_date: '2040-03-28', next_due: '2015-03-28' }), null); // all 15 years paid
-assert.equal(st({ plan: '936/40/15', maturity_date: '2040-03-28', next_due: '2014-03-28' }), 'lapsed');
+assert.equal(st({ plan: '936/40/15', maturity_date: '2040-03-28', next_due: '2014-03-28' }), 'paidup');
 
 // An invented page laid out like the register; the second row wraps its name and premium.
 const at = (str, x, y) => ({ str, x, y });

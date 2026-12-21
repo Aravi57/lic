@@ -76,7 +76,7 @@ export function parseRegister(pages) {
 
 const nameKey = name => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const CLIENT = ['id', 'name', 'phone', 'dob', 'address', 'notes'];
-const POLICY = ['id', 'client_id', 'policy_no', 'plan', 'sum_assured', 'premium', 'mode', 'start_date', 'maturity_date', 'next_due', 'closed'];
+const POLICY = ['id', 'client_id', 'policy_no', 'plan', 'sum_assured', 'premium', 'mode', 'start_date', 'maturity_date', 'next_due', 'closed', 'claims'];
 const pick = (row, fields) => Object.fromEntries(fields.map(f => [f, row[f] ?? null]));
 
 // What to write so the saved data matches the register. Nothing is deleted, and details
@@ -128,9 +128,9 @@ export function planImport(rows, current, newId = () => crypto.randomUUID()) {
       }, POLICY));
     } else {
       added.policies++;
-      policies.push(pick({ ...details, id: newId(), client_id: clientFor(row), closed: false }, POLICY));
+      policies.push(pick({ ...details, id: newId(), client_id: clientFor(row), closed: false, claims: [] }, POLICY));
     }
   }
-  for (const p of policies) p.closed = Boolean(p.closed);
+  for (const p of policies) { p.closed = Boolean(p.closed); p.claims ??= []; }
   return { clients: [...writes.values()], policies, added, updated, duplicates };
 }
