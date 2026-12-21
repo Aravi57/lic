@@ -26,6 +26,7 @@ export const graceDays = mode => (mode === 'monthly' ? 15 : 30);
 export function dueStatus(p, today) {
   if (p.closed || !p.next_due) return null;
   const days = daysBetween(today, p.next_due);
+  if (days < -1826) return 'old'; // past the 5-year revival period
   if (days < -graceDays(p.mode)) return 'lapsed';
   if (days < 0) return 'overdue';
   if (days <= 7) return 'week';

@@ -1,4 +1,5 @@
 import { cloudStore } from './store.js';
+import { readPdf, parseRegister, planImport } from './import.js';
 import { iso, daysBetween, dueStatus, nextDueAfterPayment, daysToAnniversary, waNumber, makeBackup, planRestore, MONTHS } from './logic.js';
 
 const app = document.querySelector('#app');
@@ -96,9 +97,11 @@ function dueScreen() {
     const list = byStatus(key);
     return list.length ? `<h2>${title} <span>(${list.length})</span></h2>${list.map(dueCard).join('')}` : '';
   }).join('');
+  const old = byStatus('old').length;
   return `<h1>Premiums due</h1>
     <p class="summary"><strong>${money(soon.reduce((s, p) => s + Number(p.premium), 0))}</strong> to collect from ${soon.length} ${soon.length === 1 ? 'premium' : 'premiums'}</p>
-    ${html || `<p class="empty">${data.clients.length ? 'Nothing due in the next 30 days.' : 'Add your first client in the Clients tab.'}</p>`}`;
+    ${html || `<p class="empty">${data.clients.length ? 'Nothing due in the next 30 days.' : 'Import your policy register or add a client in the Clients tab.'}</p>`}
+    ${old ? `<p class="fine">${old} policies unpaid for more than 5 years are not listed here. You can see them under each client.</p>` : ''}`;
 }
 
 function clientRows() {
@@ -114,6 +117,7 @@ function clientRows() {
 
 function clientsScreen() {
   return `<div class="top"><h1>Clients</h1><button class="primary" data-act="client">Add client</button></div>
+    <div class="actions"><button data-act="import">Import from PDF</button></div>
     <input id="search" type="search" placeholder="Name, phone or policy number" aria-label="Search clients" value="${esc(search)}">
     <div id="rows">${clientRows()}</div>`;
 }
@@ -158,7 +162,8 @@ function render() {
   app.innerHTML = screen(id) + `<p class="account">${esc(user.email)}
     <button class="link" data-act="out">Sign out</button></p>
     <div class="actions"><button data-act="backup">Download backup</button><button data-act="restore">Restore backup</button></div>
-    <input id="file" type="file" accept=".json,application/json" hidden>`;
+    <input id="file" type="file" accept=".json,application/json" hidden>
+    <input id="pdf" type="file" accept=".pdf,application/pdf" hidden>`;
   const current = view === 'client' ? 'clients' : ['clients', 'dates'].includes(view) ? view : 'due';
   for (const a of tabs.children) a.toggleAttribute('aria-current', a.hash === '#' + current);
 }
@@ -218,7 +223,7 @@ function policyForm(clientId, p = {}) {
     field('Next premium due', 'next_due', p.next_due, 'type="date"') +
     field('Maturity date', 'maturity_date', p.maturity_date, 'type="date"') +
     `<label class="check"><input type="checkbox" name="closed" ${p.closed ? 'checked' : ''}> Closed (matured, surrendered or claimed)</label>`,
-    p, v => ({ ...v, client_id: clientId, next_due: v.mode === 'single' ? null : v.next_due || v.start_date }));
+    p, v => ({ ...v, client_id: clientId, next_due: v.mode === 'single' ? null : v.next_due || (p.id ? null : v.start_date) }));
 }
 
 // ---------- backup and restore ----------
@@ -243,6 +248,33 @@ async function restoreBackup(file) {
   } catch (err) { toast(explain(err)); }
 }
 
+// ---------- import from PDF ----------
+async function importPdf(file) {
+  try {
+    toast('Reading the PDF…');
+    const register = parseRegister(await readPdf(file));
+    data = await store.load(); // match against what is saved right now
+    const plan = planImport(register.rows, data);
+    if (data.clients.length) downloadBackup();
+    try { await store.restore(plan); } finally { data = await store.load(); render(); }
+    showImportResult(register, plan);
+  } catch (err) { toast(explain(err)); }
+}
+
+function showImportResult({ rows, skipped, totalPremium }, plan) {
+  const problems = [...skipped, ...plan.duplicates];
+  const read = rows.reduce((sum, r) => sum + r.premium, 0);
+  const check = totalPremium === null ? ''
+    : read === totalPremium ? `Premiums read add up to the PDF's total, ${money(read)}.`
+    : `Check the data: premiums read total ${money(read)}, but the PDF says ${money(totalPremium)}.`;
+  sheet.innerHTML = `<h2>Import finished</h2>
+    <p>${plan.added.clients} new clients, ${plan.added.policies} new policies, ${plan.updated} policies updated.</p>
+    <p>${check}</p>
+    ${problems.length ? `<p>${problems.length} rows skipped:</p><ul>${problems.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : '<p>No rows skipped.</p>'}
+    <div class="actions"><button class="primary" data-act="close">Done</button></div>`;
+  sheet.showModal();
+}
+
 // ---------- events ----------
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]');
@@ -252,6 +284,7 @@ document.addEventListener('click', async e => {
     if (act === 'close') sheet.close();
     if (act === 'backup') { data = await store.load(); downloadBackup(); }
     if (act === 'restore') document.querySelector('#file').click();
+    if (act === 'import') document.querySelector('#pdf').click();
     if (act === 'out') {
       await store.signOut();
       history.replaceState(null, '', location.pathname);
@@ -281,8 +314,9 @@ document.addEventListener('input', e => {
   document.querySelector('#rows').innerHTML = clientRows();
 });
 document.addEventListener('change', e => {
-  if (e.target.id !== 'file' || !e.target.files[0]) return;
-  restoreBackup(e.target.files[0]);
+  const handler = { file: restoreBackup, pdf: importPdf }[e.target.id];
+  if (!handler || !e.target.files[0]) return;
+  handler(e.target.files[0]);
   e.target.value = ''; // so the same file can be chosen again
 });
 addEventListener('hashchange', () => user && render());

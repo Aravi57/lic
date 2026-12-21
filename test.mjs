@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { addMonths, nextDueAfterPayment, dueStatus, daysToAnniversary, waNumber, makeBackup, planRestore } from './logic.js';
+import { parseRegister, planImport } from './import.js';
 
 assert.equal(addMonths('2026-01-31', 1), '2026-02-28');
 assert.equal(nextDueAfterPayment({ mode: 'monthly', next_due: '2026-02-28', start_date: '2025-01-31' }), '2026-03-31');
@@ -27,4 +28,32 @@ assert.equal(planRestore(file, empty).added, 0); // restoring twice adds nothing
 assert.throws(() => planRestore({ clients: [] }, saved), /not a backup/);
 assert.throws(() => planRestore({ ...file, clients: [] }, saved), /no client/);
 assert.throws(() => planRestore({ ...file, policies: [file.policies[0], file.policies[0]] }, saved), /twice/);
+assert.equal(s('2023-01-01'), 'lapsed');
+assert.equal(s('2020-01-01'), 'old');
+
+// An invented page laid out like the register; the second row wraps its name and premium.
+const at = (str, x, y) => ({ str, x, y });
+const line = (y, no, name, doc, plan, mode, premium, fup, phone) => [at(no, 85, y - 1), at(name, 165, y), at(doc, 250, y),
+  at(plan, 305, y), at(mode, 347, y), at(premium, 378, y), at('100000', 420, y), at(fup, 476, y), at(phone, 530, y)];
+const register = parseRegister([[
+  ...line(700, '111111111', 'A. Person', '28/03/2013', '149/59/17', 'HLY', '3775', '28/03/2027', 'null'),
+  ...line(680, '222222222', 'A Person', '10/04/2019', '936/21/15', 'SGL', '11789', '10/04/2019', '9000000001'),
+  at('Long', 165, 672), at('1', 378, 672),
+  ...line(650, '333333333', 'B Person', '01/01/2020', '14/17/17', 'QLY', '10', '99/99/9999', '9000000002'),
+  ...line(630, '444444444', 'C Person', '31/02/2020', '14/17/17', 'QLY', '10', 'null', ''),
+  at('Total Premium : 121676', 80, 500),
+]]);
+assert.equal(register.rows.length, 3);
+assert.match(register.skipped[0], /unreadable start date/);
+assert.deepEqual([register.rows[1].name, register.rows[1].premium, register.rows[1].next_due], ['A Person Long', 117891, null]);
+assert.deepEqual([register.rows[0].maturity_date, register.rows[2].next_due, register.totalPremium], ['2072-03-28', null, 121676]);
+register.rows[1].name = 'A Person';
+const first = planImport(register.rows, { clients: [], policies: [] });
+assert.deepEqual([first.added.clients, first.added.policies], [2, 3]); // same name, one without mobile: one client
+const stored = { clients: first.clients, policies: first.policies.map(p => ({ ...p })) };
+stored.policies.find(p => p.policy_no === '111111111').next_due = '2027-09-28'; // marked paid in the app
+const again = planImport(register.rows, stored);
+assert.deepEqual([again.added.clients, again.added.policies, again.updated, again.clients.length], [0, 0, 3, 0]);
+assert.equal(again.policies.find(p => p.policy_no === '111111111').next_due, '2027-09-28');
+assert.throws(() => parseRegister([[at('hello', 100, 100)]]), /No policies found/);
 console.log('all checks passed');

@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 
 const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', webmanifest: 'application/manifest+json' };
-const allowed = new Set(['index.html', 'app.js', 'logic.js', 'store.js', 'config.js', 'styles.css', 'icon.svg', 'manifest.webmanifest']);
+const allowed = new Set(['index.html', 'app.js', 'logic.js', 'import.js', 'store.js', 'config.js', 'styles.css', 'icon.svg', 'manifest.webmanifest']);
 
 createServer(async (req, res) => {
   const name = req.url.split('?')[0].slice(1) || 'index.html';
