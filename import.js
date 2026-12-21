@@ -138,7 +138,7 @@ export function planImport(rows, current, newId = () => crypto.randomUUID()) {
 }
 
 // ---------- other reports: claims and lapsed lists ----------
-export const REPORTS = { commission: 'Commission statement', register: 'Policy Register', maturity: 'Maturity claim report', sb: 'SB claim report', surrender: 'Surrender report', death: 'Death claim report', lapsed: 'Lapsed report' };
+export const REPORTS = { due: 'Premium Due List', commission: 'Commission statement', register: 'Policy Register', maturity: 'Maturity claim report', sb: 'SB claim report', surrender: 'Surrender report', death: 'Death claim report', lapsed: 'Lapsed report' };
 
 // The lines above the table on the first page: what the report says it is.
 export function readHeading(pages) {
@@ -161,6 +161,7 @@ export function classify(heading) {
   const h = heading.toLowerCase();
   if (/policy\s*register/.test(h)) return 'register';
   if (/commission/.test(h)) return 'commission';
+  if (/premium\s*due\s*list/.test(h)) return 'due';
   if (/laps/.test(h)) return 'lapsed';
   const types = [['surrender', /surrender/], ['death', /death/], ['maturity', /maturity/], ['sb', /survival\s*benefit|\bsb\b/]]
     .filter(([, pattern]) => pattern.test(h));
@@ -243,4 +244,54 @@ export function planCommission({ month, batch, rows }, current) {
     policies.push(next);
   }
   return { clients: [], policies, unknown };
+}
+
+// ---------- premium due list ----------
+// The list gives the first unpaid month (FUP); the day is the one the policy started on.
+export function parseDueList(pages) {
+  const rows = new Map();
+  for (const items of pages) {
+    // The serial number can share the policy number's text: "2 309251472".
+    for (const anchor of items.filter(i => /^(\d+\s+)?\d{9}$/.test(i.str))) {
+      const policy_no = anchor.str.slice(-9);
+      const line = items.filter(i => Math.abs(i.y - anchor.y) < 3 && i.x > anchor.x).sort((a, b) => a.x - b.x);
+      const start = toDate(line.find(i => /^\d{2}\/\d{2}\/\d{4}$/.test(i.str))?.str ?? '');
+      const fup = line.map(i => /^(0[1-9]|1[0-2])\/(\d{4})$/.exec(i.str)).find(Boolean);
+      if (!start || !fup) continue;
+      const months = (fup[2] - start.slice(0, 4)) * 12 + (fup[1] - start.slice(5, 7));
+      // Total premium is the last whole number on the line.
+      const total = Number(line.findLast(i => /^\d+$/.test(i.str))?.str ?? 0);
+      rows.set(policy_no, { policy_no, next_due: addMonths(start, months), total });
+    }
+  }
+  if (!rows.size) throw new Error('No due premiums found. This needs the text PDF from LIC, not a scan or photo.');
+  const text = pages.flat().map(i => i.str).join(' ');
+  const month = /For\s+(0[1-9]|1[0-2])\/(\d{4})/i.exec(text);
+  const grand = /Grand Total\s+Premium\s*:\s*(\d+)/i.exec(text);
+  const list = [...rows.values()];
+  return {
+    rows: list, month: month ? `${month[2]}-${month[1]}` : null,
+    read: list.reduce((sum, r) => sum + r.total, 0), total: grand ? Number(grand[1]) : null,
+  };
+}
+
+// Sets each due date to what LIC lists as unpaid. Dates that move back are reported.
+export function planDue({ rows }, current) {
+  const saved = new Map(current.policies.map(p => [p.policy_no, p]));
+  const policies = [], unknown = [], earlier = [];
+  let same = 0;
+  for (const row of rows) {
+    const p = saved.get(row.policy_no);
+    if (!p) { unknown.push(row); continue; }
+    if (p.closed || p.mode === 'single' || p.next_due === row.next_due) { same++; continue; }
+    const back = p.next_due > row.next_due;
+    if (back) earlier.push({ policy_no: p.policy_no, was: p.next_due, now: row.next_due });
+    // A date that moves forward means a lapsed policy was revived.
+    const next = pick({ ...p, next_due: row.next_due, lapsed_on: p.next_due && !back ? null : p.lapsed_on }, POLICY);
+    next.closed = false;
+    next.claims ??= [];
+    next.commissions ??= [];
+    policies.push(next);
+  }
+  return { clients: [], policies, unknown, earlier, same };
 }

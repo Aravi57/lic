@@ -1,5 +1,5 @@
 import { cloudStore } from './store.js';
-import { readPdf, parseRegister, planImport, readHeading, classify, policyNumbers, planStatus, parseCommission, planCommission, REPORTS } from './import.js';
+import { readPdf, parseRegister, planImport, readHeading, classify, policyNumbers, planStatus, parseCommission, planCommission, parseDueList, planDue, REPORTS } from './import.js';
 import { iso, daysBetween, dueStatus, inForce, report, premiumsDone, CLAIMS, endsPolicy, withCommission, commissionIn, commissionMonths, nextDueAfterPayment, daysToAnniversary, waNumber, makeBackup, planRestore, MONTHS } from './logic.js';
 
 const app = document.querySelector('#app');
@@ -388,7 +388,7 @@ function settingsScreen() {
     </form>
     <h2>Your data</h2>
     <div class="panel list">
-      ${action('import', 'Import from PDF', 'Policy Register, commission, claim and lapsed reports. You can pick several')}
+      ${action('import', 'Import from PDF', 'Policy Register, premium due list, commission, claim and lapsed reports. You can pick several')}
       ${action('backup', 'Download backup', `${plural(data.clients.length, 'client')} and ${plural(data.policies.length, 'policy', 'policies')}`)}
       ${action('restore', 'Restore backup', 'Adds and replaces records. Nothing is deleted')}
     </div>
@@ -587,7 +587,12 @@ async function importPdfs(files) {
     if (reports.length && data.clients.length) downloadBackup();
     for (const { file, pages, type } of reports) {
       try {
-        if (type === 'commission') {
+        if (type === 'due') {
+          const statement = parseDueList(pages);
+          const plan = planDue(statement, data);
+          await store.restore(plan);
+          results.push({ name: file.name, type, statement, plan });
+        } else if (type === 'commission') {
           const statement = parseCommission(pages);
           const plan = planCommission(statement, data);
           await store.restore(plan);
@@ -617,6 +622,13 @@ function showImportResult(results) {
   const section = ({ name, type, register, statement, plan, error }) => {
     if (error) return `<p><b>${esc(name)}</b><br>${esc(error)}</p>`;
     const title = `<p><b>${esc(name)}</b><br>Read as: ${REPORTS[type]}</p>`;
+    if (type === 'due') {
+      return title + `<p>${plural(plan.policies.length, 'due date')} updated, ${plan.same} already matched.</p>
+        <p>${statement.total === null ? '' : statement.read === statement.total ? `Premiums read add up to the PDF's total, ${money(statement.read)}.`
+          : `Check the data: premiums read total ${money(statement.read)}, but the PDF says ${money(statement.total)}.`}</p>
+        ${plan.earlier.length ? `<p>${plan.earlier.length} of these moved back, because LIC still shows them unpaid. If you know one is paid, use Mark paid:</p>${list(plan.earlier.map(r => `${r.policy_no}: ${date(r.was)} to ${date(r.now)}`))}` : ''}
+        ${plan.unknown.length ? `<p>${plan.unknown.length} not in this app. Import a Policy Register that has them:</p>${list(plan.unknown.map(r => r.policy_no))}` : ''}`;
+    }
     if (type === 'commission') {
       const missing = plan.unknown.reduce((sum, r) => sum + r.commission, 0);
       return title + `<p>${monthName(statement.month, { month: 'long', year: 'numeric' })}, ${esc(statement.batch)} batch: commission recorded on ${plural(plan.policies.length, 'policy', 'policies')}.</p>

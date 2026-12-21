@@ -126,4 +126,19 @@ assert.deepEqual([statement.month, statement.batch, statement.read, statement.to
 const credited = planCommission(statement, one);
 assert.deepEqual([credited.policies[0].commissions, credited.unknown.map(r => r.policy_no)], [[{ month: '2026-11', batch: '2nd', amount: 300.5 }], ['111111111']]);
 }
+// The premium due list, with made-up figures.
+{
+  const { parseDueList, planDue } = await import('./import.js');
+  const c = (str, x, y) => ({ str, x, y });
+  const row = (no, doc, fup, total, y) => [c(no, 90, y), c(doc, 320, y), c(fup, 480, y), c('100.00', 600, y), c('2', 650, y), c(total, 800, y), c('10.00', 880, y)];
+  const pages = [[c('Premium Due List For The Agent X For 12/2026', 460, 900), ...row('123456789', '31/08/2020', '02/2027', '200', 500), ...row('2 111111111', '28/12/2019', '06/2026', '300', 480), c('Grand Total', 60, 400), c('Premium : 500', 500, 400)]];
+  assert.equal(classify('Premium Due List For The Agent LIC01 For 12/2026'), 'due');
+  assert.equal(classify('Maturity Due List'), null);
+  const list = parseDueList(pages);
+  assert.deepEqual([list.month, list.read, list.total, list.rows[0].next_due], ['2026-12', 500, 500, '2027-02-28']);
+  const moved = planDue(list, one);
+  assert.deepEqual([moved.policies[0].next_due, moved.unknown.map(r => r.policy_no)], ['2027-02-28', ['111111111']]);
+  const back = planDue(list, { policies: [{ ...one.policies[0], next_due: '2027-08-31' }] });
+  assert.deepEqual([back.policies[0].next_due, back.earlier.length], ['2027-02-28', 1]);
+}
 console.log('all checks passed');
