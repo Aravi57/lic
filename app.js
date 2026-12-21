@@ -132,17 +132,10 @@ function dueScreen() {
   const lists = Object.fromEntries(['overdue', 'week', 'month', 'late', 'lapsed', 'paidup'].map(k => [k, byStatus(k)]));
   const soon = [...lists.overdue, ...lists.week, ...lists.month];
   const first = profile().name?.split(' ')[0];
-  const stat = (key, label) => `<div class="stat ${key}"><strong>${lists[key].length}</strong>${label}</div>`;
   const group = (key, title) => lists[key].length ? `<h2>${title}</h2>${lists[key].map(dueCard).join('')}` : '';
   return `<h1>${first ? `Hello, ${esc(first)}` : 'Premiums due'}</h1>
     ${first ? '' : '<a class="notice" href="#settings">Add your name in Settings. It will sign your WhatsApp messages.</a>'}
-    <section class="hero">
-      <span>To collect</span>
-      <strong>${money(soon.reduce((s, p) => s + Number(p.premium), 0))}</strong>
-      <span>from ${plural(soon.length, 'premium')}, overdue or due in 30 days</span>
-    </section>
-    <div class="stats">${stat('overdue', 'In grace')}${stat('week', 'Next 7 days')}
-      <a class="stat lapsed" href="#lapsed"><strong>${lists.lapsed.length}</strong>Lapsed ›</a>
+    <div class="stats"><a class="stat lapsed" href="#lapsed"><strong>${lists.lapsed.length}</strong>Lapsed ›</a>
       <a class="stat paidup" href="#paidup"><strong>${lists.paidup.length}</strong>Paid up ›</a>
       <a class="stat maturing" href="#maturing"><strong>${maturingWithin(7).length}</strong>Maturing in 7 days ›</a></div>
     ${data.clients.length ? '' : '<div class="panel center"><p>No clients yet.</p><a class="btn primary" href="#settings">Import your policy register</a></div>'}
