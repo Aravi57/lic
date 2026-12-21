@@ -1,4 +1,4 @@
-# Renewal Book
+# lic
 
 Premium dues and follow-ups for insurance agents. Independent tool, not made or endorsed by LIC of India.
 
