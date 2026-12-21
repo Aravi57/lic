@@ -77,11 +77,11 @@ function collections(live, today) {
   return months;
 }
 
-// Every policy belongs to exactly one of these.
+// Where a policy without a maturity, surrender or death claim stands.
 function state(p, today) {
   if (inForce(p, today)) return 'In force';
   const status = dueStatus(p, today);
-  return status === 'lapsed' ? 'Lapsed' : status === 'paidup' ? 'Paid up' : status === 'matured' ? 'Matured' : 'Claimed or closed';
+  return status === 'lapsed' ? 'Lapsed' : status === 'paidup' ? 'Paid up' : status === 'matured' ? 'Matured' : 'Closed';
 }
 
 // [label, number] pairs, largest first.
@@ -101,7 +101,11 @@ export function report(policies, today, years = 10) {
     sumAssured: totals(live).sumAssured,
     clients: new Set(live.map(p => p.client_id)).size,
     months: collections(live, today),
-    states: tally(policies, p => state(p, today)),
+    // Claimed policies are listed by claim type. An SB claim leaves the policy running, so it also counts above.
+    states: [
+      ...tally(policies.filter(p => !p.claims?.some(c => endsPolicy(c.type))), p => state(p, today)),
+      ...Object.entries(CLAIMS).map(([type, label]) => [label, policies.filter(p => p.claims?.some(c => c.type === type)).length]),
+    ],
     modes: tally(live, p => p.mode),
     // LIC writes a plan as table/term/paying-term; group by the table number.
     plans: tally(live, p => { const parts = String(p.plan ?? '').split('/'); return parts.length === 3 ? `Plan ${parts[0]}` : p.plan || 'Not given'; }),

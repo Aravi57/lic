@@ -76,7 +76,9 @@ const book = [
 ];
 const r = report(book, '2026-12-21');
 assert.deepEqual([r.yearlyPremium, r.sumAssured, r.clients, r.retention], [400, 1000, 1, 67]);
-assert.deepEqual(r.states, [['In force', 2], ['Lapsed', 1]]);
+assert.deepEqual(r.states, [['In force', 2], ['Lapsed', 1], ['Maturity claim', 0], ['SB claim', 0], ['Surrender', 0], ['Death claim', 0]]);
+const withClaims = report([{ ...book[0], claims: [{ type: 'sb' }] }, { ...book[0], claims: [{ type: 'death' }] }], '2026-12-21');
+assert.deepEqual(withClaims.states, [['In force', 1], ['Maturity claim', 0], ['SB claim', 1], ['Surrender', 0], ['Death claim', 1]]);
 assert.deepEqual([r.months.length, r.months[0].month, r.months.reduce((s, m) => s + m.count, 0)], [12, '2026-12', 4]); // quarterly: Feb, May, Aug, Nov
 assert.deepEqual(r.topClients, [['a', 400]]);
 assert.deepEqual(r.years.slice(0, 2).map(y => [y.year, y.policies, y.premium]), [[2026, 1, 400], [2025, 1, 500]]);

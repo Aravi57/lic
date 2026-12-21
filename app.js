@@ -273,7 +273,7 @@ function bars(title, note, rows, format = String) {
   if (!rows.length) return '';
   const max = Math.max(...rows.map(r => r[1]), 1);
   return `<section class="panel chart"><b>${title}</b><p class="fine">${note}</p>
-    ${rows.map(([label, value]) => `<div class="bar"><span>${esc(label)}</span><strong>${format(value)}</strong><i style="width:${Math.max(1, 100 * value / max)}%"></i></div>`).join('')}
+    ${rows.map(([label, value]) => `<div class="bar"><span>${esc(label)}</span><strong>${format(value)}</strong><i style="width:${value ? Math.max(1, 100 * value / max) : 0}%"></i></div>`).join('')}
   </section>`;
 }
 
@@ -302,7 +302,7 @@ function reportsScreen() {
       years.map(y => ({ label: String(y.year).slice(2), name: fy(y.year), value: y.premium })), money)}
     ${columns('New policies', 'By financial year of the start date, last 10 years.',
       years.map(y => ({ label: String(y.year).slice(2), name: fy(y.year), value: y.policies })), v => plural(v, 'policy', 'policies'))}
-    ${bars('Where your policies stand', `All ${data.policies.length} policies saved here.`, r.states)}
+    ${bars('Where your policies stand', `All ${data.policies.length} policies saved here. A policy with an SB claim keeps running, so it is counted twice.`, r.states)}
     ${bars('How premiums are paid', 'Policies in force.', r.modes.map(([mode, n]) => [mode[0].toUpperCase() + mode.slice(1), n]))}
     ${bars('Plans you sell most', 'Policies in force, by plan number.', plans)}
     ${bars('Top clients', 'Premium a year on policies in force.', r.topClients.map(([id, v]) => [client(id)?.name ?? 'Unknown', v]), money)}
