@@ -213,7 +213,7 @@ function clientScreen(id) {
         ${detail('Started', date(p.start_date))}${detail('Next due', date(p.next_due))}${detail('Matures', date(p.maturity_date))}</dl>
       ${(p.claims ?? []).map((claim, i) => `<p class="claim"><span><b>${esc(CLAIMS[claim.type] ?? 'Claim')}</b> · ${date(claim.date)}</span>
         <button class="link" data-act="unclaim" data-id="${esc(p.id)}" data-index="${i}">Remove</button></p>`).join('')}
-      <footer><button class="soft" data-act="claim" data-id="${esc(p.id)}">Claim</button><button data-act="policy" data-client="${esc(id)}" data-id="${esc(p.id)}">Edit</button></footer>
+      <footer>${p.claims?.length ? '' : `<button class="soft" data-act="claim" data-id="${esc(p.id)}">Claim</button>`}<button data-act="policy" data-client="${esc(id)}" data-id="${esc(p.id)}">Edit</button></footer>
     </article>`; }).join('') || '<p class="empty">No policies yet.</p>'}`;
 }
 
