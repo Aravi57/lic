@@ -3,18 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#14443b">
+<meta name="theme-color" content="#12392f">
 <title>Renewal Book</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<header id="bar" hidden>
+  <div class="inner">
+    <a class="brand" href="#due"><img src="icon.svg" alt="" width="28" height="28"><span>Renewal Book</span></a>
+    <a class="who" href="#settings" id="who"></a>
+    <a class="iconbtn" href="#settings" id="gear" aria-label="Settings" title="Settings">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M21.2 12h-2.4M5.2 12H2.8M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7M18.5 18.5l-1.7-1.7M7.2 7.2 5.5 5.5"/><circle cx="12" cy="12" r="6.8"/></svg>
+    </a>
+    <button class="iconbtn" data-act="out" aria-label="Sign out" title="Sign out">
+      <svg viewBox="0 0 24 24"><path d="M14 4H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h8M10 12h11M17 8l4 4-4 4"/></svg>
+      <span>Sign out</span>
+    </button>
+  </div>
+</header>
 <main id="app"><p class="empty">Loading…</p></main>
 <nav id="tabs" hidden>
-  <a href="#due">Due</a>
-  <a href="#clients">Clients</a>
-  <a href="#dates">Dates</a>
+  <a href="#due"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Due</a>
+  <a href="#clients"><svg viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.5"/><path d="M3 20c0-3.5 2.700-5.500 6-5.500s6 2 6 5.500M16 5.500a3.500 3.500 0 0 1 0 6.500M17.500 14.800c2.200.700 3.500 2.500 3.500 5.200"/></svg>Clients</a>
+  <a href="#dates"><svg viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="15" rx="2"/><path d="M4 10h16M8.500 3.500v4M15.500 3.500v4"/></svg>Dates</a>
 </nav>
 <dialog id="sheet"></dialog>
 <div id="toast" role="status"></div>

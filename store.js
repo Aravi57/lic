@@ -5,8 +5,11 @@ const TABLES = { clients: 'la_clients', policies: 'la_policies' };
 
 export async function cloudStore() {
   const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/+esm');
+  // Read before the library clears it: true when the page was opened from a reset-password email.
+  const recovery = /type=recovery/.test(location.hash);
   const db = createClient(SUPABASE_URL, SUPABASE_KEY);
   const check = ({ data, error }) => { if (error) throw error; return data; };
+  const here = () => location.origin + location.pathname;
   // The API returns at most 1000 rows per request, so read in pages.
   async function all(table) {
     const rows = [];
@@ -17,13 +20,18 @@ export async function cloudStore() {
     }
   }
   return {
+    recovery,
     async user() { return (await db.auth.getSession()).data.session?.user ?? null; },
     async signIn(email, password) { check(await db.auth.signInWithPassword({ email, password })); },
     async signUp(email, password) {
-      const data = check(await db.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } }));
+      const data = check(await db.auth.signUp({ email, password, options: { emailRedirectTo: here() } }));
       return Boolean(data.session); // false: email confirmation needed first
     },
     async signOut() { check(await db.auth.signOut()); },
+    async resetPassword(email) { check(await db.auth.resetPasswordForEmail(email, { redirectTo: here() })); },
+    async changePassword(password) { check(await db.auth.updateUser({ password })); },
+    // The key is prefixed because accounts are shared with other apps in this project.
+    async saveProfile(profile) { return check(await db.auth.updateUser({ data: { lic_profile: profile } })).user; },
     async load() { return { clients: await all(TABLES.clients), policies: await all(TABLES.policies) }; },
     async save(kind, row) {
       const { id, ...fields } = row;

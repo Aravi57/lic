@@ -3,6 +3,7 @@ import { readPdf, parseRegister, planImport } from './import.js';
 import { iso, daysBetween, dueStatus, nextDueAfterPayment, daysToAnniversary, waNumber, makeBackup, planRestore, MONTHS } from './logic.js';
 
 const app = document.querySelector('#app');
+const bar = document.querySelector('#bar');
 const tabs = document.querySelector('#tabs');
 const sheet = document.querySelector('#sheet');
 let store, user, data = { clients: [], policies: [] }, search = '';
@@ -12,6 +13,14 @@ const money = n => '₹' + Number(n || 0).toLocaleString('en-IN');
 const date = s => s ? new Date(s + 'T00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '–';
 const today = () => iso(new Date());
 const client = id => data.clients.find(c => c.id === id);
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+const profile = () => user?.user_metadata?.lic_profile ?? {};
+const initials = name => name.split(/[\s.]+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?';
+// Added under every WhatsApp message, so the client knows who sent it.
+const signature = () => {
+  const { name, phone } = profile();
+  return name ? `\n\n- ${name}${phone ? `, ${phone}` : ''}` : '';
+};
 
 function toast(text) {
   const t = document.querySelector('#toast');
@@ -27,31 +36,36 @@ const explain = e => e.code === '23505' ? 'That policy number is already saved.'
 // ---------- start and sign in ----------
 async function start() {
   try {
-    store = await cloudStore();
+    store ??= await cloudStore();
     user = await store.user();
     if (!user) return signInScreen();
+    if (store.recovery) return newPasswordScreen();
     data = await store.load();
-    tabs.hidden = false;
+    bar.hidden = tabs.hidden = false;
     render();
   } catch (e) {
     app.innerHTML = `<p class="empty">Could not connect. Check your internet and reload.<br><small>${esc(explain(e))}</small></p>`;
   }
 }
 
+const authShell = body => `<section class="signin">
+  <img src="icon.svg" alt="" width="56" height="56">
+  <h1>Renewal Book</h1>
+  <p class="muted">Premium dues and follow-ups for insurance agents.</p>
+  <div class="panel">${body}</div>
+  <p class="fine">Independent tool. Not made or endorsed by LIC of India.</p>
+</section>`;
+
 function signInScreen() {
-  tabs.hidden = true;
-  app.innerHTML = `
-    <section class="signin">
-      <h1>Renewal Book</h1>
-      <p>Premium dues and follow-ups for insurance agents.</p>
-      <form id="auth">
-        <label>Email <input name="email" type="email" autocomplete="email" required></label>
-        <label>Password <input name="password" type="password" autocomplete="current-password" minlength="8" required></label>
-        <button class="primary" value="in">Sign in</button>
-        <button value="up">Create account</button>
-      </form>
-      <p class="fine">Independent tool. Not made or endorsed by LIC of India.</p>
-    </section>`;
+  bar.hidden = tabs.hidden = true;
+  app.innerHTML = authShell(`
+    <form id="auth">
+      <label>Email <input name="email" type="email" autocomplete="email" required></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" minlength="8" required></label>
+      <button class="primary" value="in">Sign in</button>
+      <button value="up">Create account</button>
+      <button type="button" class="link" data-act="forgot">Forgot password?</button>
+    </form>`);
   app.querySelector('#auth').onsubmit = async e => {
     e.preventDefault();
     const { email, password } = Object.fromEntries(new FormData(e.target));
@@ -64,61 +78,88 @@ function signInScreen() {
   };
 }
 
+function newPasswordScreen() {
+  bar.hidden = tabs.hidden = true;
+  app.innerHTML = authShell(`
+    <form id="auth">
+      <label>New password <input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+      <button class="primary">Save password</button>
+    </form>`);
+  app.querySelector('#auth').onsubmit = async e => {
+    e.preventDefault();
+    try {
+      await store.changePassword(new FormData(e.target).get('password'));
+      store.recovery = false;
+      await start();
+      toast('Password changed.');
+    } catch (err) { toast(explain(err)); }
+  };
+}
+
 // ---------- screens ----------
 function contact(c, message) {
   const wa = waNumber(c.phone);
   if (!wa) return '';
   return `<a class="btn" href="tel:+${wa}">Call</a>
-    <a class="btn" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(message)}">WhatsApp</a>`;
+    <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(message + signature())}">WhatsApp</a>`;
 }
+
+const who = (c, line) => `<a class="person" href="#client/${esc(c.id)}">
+  <span class="avatar" aria-hidden="true">${esc(initials(c.name))}</span>
+  <span><b>${esc(c.name)}</b><small>${line}</small></span></a>`;
 
 function dueCard(p) {
   const c = client(p.client_id);
   const n = daysBetween(today(), p.next_due);
-  const when = n < 0 ? `${-n} days late` : n === 0 ? 'due today' : `in ${n} days`;
+  const when = n < 0 ? `${plural(-n, 'day')} late` : n === 0 ? 'Due today' : `In ${plural(n, 'day')}`;
   const message = `Dear ${c.name}, the premium of ${money(p.premium)} for policy ${p.policy_no} ${n < 0 ? 'was' : 'is'} due on ${date(p.next_due)}. Please arrange the payment. Thank you.`;
   return `<article class="card ${dueStatus(p, today())}">
-    <header><a href="#client/${esc(c.id)}">${esc(c.name)}</a><strong>${money(p.premium)}</strong></header>
-    <p>${esc(p.policy_no)} · ${esc(p.plan || 'Policy')} · ${esc(p.mode)}</p>
-    <p class="when">${date(p.next_due)} · ${when}</p>
-    <footer>${contact(c, message)}<button data-act="paid" data-id="${esc(p.id)}">Mark paid</button></footer>
+    <div class="split">${who(c, `${esc(p.policy_no)} · ${esc(p.mode)}`)}<strong class="amount">${money(p.premium)}</strong></div>
+    <p class="meta"><span class="badge">${when}</span> ${date(p.next_due)}${p.plan ? ` · plan ${esc(p.plan)}` : ''}</p>
+    <footer>${contact(c, message)}<button class="soft" data-act="paid" data-id="${esc(p.id)}">Mark paid</button></footer>
   </article>`;
 }
 
 function dueScreen() {
-  const groups = [
-    ['overdue', 'Overdue, in grace period'], ['week', 'Next 7 days'],
-    ['month', 'Next 30 days'], ['lapsed', 'Past grace period: check for lapse'],
-  ];
   const sorted = [...data.policies].sort((a, b) => String(a.next_due).localeCompare(String(b.next_due)));
   const byStatus = key => sorted.filter(p => dueStatus(p, today()) === key);
-  const soon = ['overdue', 'week', 'month'].flatMap(byStatus);
-  const html = groups.map(([key, title]) => {
-    const list = byStatus(key);
-    return list.length ? `<h2>${title} <span>(${list.length})</span></h2>${list.map(dueCard).join('')}` : '';
-  }).join('');
-  const old = byStatus('old').length;
-  return `<h1>Premiums due</h1>
-    <p class="summary"><strong>${money(soon.reduce((s, p) => s + Number(p.premium), 0))}</strong> to collect from ${soon.length} ${soon.length === 1 ? 'premium' : 'premiums'}</p>
-    ${html || `<p class="empty">${data.clients.length ? 'Nothing due in the next 30 days.' : 'Import your policy register or add a client in the Clients tab.'}</p>`}
-    ${old ? `<p class="fine">${old} policies unpaid for more than 5 years are not listed here. You can see them under each client.</p>` : ''}`;
+  const lists = Object.fromEntries(['overdue', 'week', 'month', 'lapsed', 'old'].map(k => [k, byStatus(k)]));
+  const soon = [...lists.overdue, ...lists.week, ...lists.month];
+  const first = profile().name?.split(' ')[0];
+  const stat = (key, label) => `<div class="stat ${key}"><strong>${lists[key].length}</strong>${label}</div>`;
+  const group = (key, title) => lists[key].length ? `<h2>${title}</h2>${lists[key].map(dueCard).join('')}` : '';
+  return `<h1>${first ? `Hello, ${esc(first)}` : 'Premiums due'}</h1>
+    ${first ? '' : '<a class="notice" href="#settings">Add your name in Settings. It will sign your WhatsApp messages.</a>'}
+    <section class="hero">
+      <span>To collect</span>
+      <strong>${money(soon.reduce((s, p) => s + Number(p.premium), 0))}</strong>
+      <span>from ${plural(soon.length, 'premium')}, overdue or due in 30 days</span>
+    </section>
+    <div class="stats">${stat('overdue', 'In grace')}${stat('week', 'Next 7 days')}${stat('lapsed', 'Past grace')}</div>
+    ${data.clients.length ? '' : '<div class="panel center"><p>No clients yet.</p><a class="btn primary" href="#settings">Import your policy register</a></div>'}
+    ${group('overdue', 'Overdue, in grace period')}${group('week', 'Next 7 days')}${group('month', 'Next 30 days')}
+    ${data.clients.length && !soon.length ? '<p class="empty">Nothing due in the next 30 days.</p>' : ''}
+    ${lists.lapsed.length ? `<details><summary>Past grace period: check for lapse (${lists.lapsed.length})</summary>${lists.lapsed.map(dueCard).join('')}</details>` : ''}
+    ${lists.old.length ? `<p class="fine">${lists.old.length} policies unpaid for more than 5 years are not listed here. You can see them under each client.</p>` : ''}`;
 }
 
 function clientRows() {
   const q = search.toLowerCase();
+  const numbers = new Map();
+  for (const p of data.policies) {
+    if (!numbers.has(p.client_id)) numbers.set(p.client_id, []);
+    numbers.get(p.client_id).push(p.policy_no);
+  }
   const list = data.clients
-    .filter(c => !q || [c.name, c.phone, ...data.policies.filter(p => p.client_id === c.id).map(p => p.policy_no)].join(' ').toLowerCase().includes(q))
+    .filter(c => !q || [c.name, c.phone, ...(numbers.get(c.id) ?? [])].join(' ').toLowerCase().includes(q))
     .sort((a, b) => a.name.localeCompare(b.name));
-  return list.map(c => {
-    const count = data.policies.filter(p => p.client_id === c.id).length;
-    return `<a class="row" href="#client/${esc(c.id)}"><span>${esc(c.name)}<small>${esc(c.phone || 'No phone')}</small></span><small>${count} ${count === 1 ? 'policy' : 'policies'}</small></a>`;
-  }).join('') || `<p class="empty">${search ? 'No match.' : 'No clients yet.'}</p>`;
+  return list.map(c => `<div class="row">${who(c, esc(c.phone || 'No phone'))}<small class="count">${plural(numbers.get(c.id)?.length ?? 0, 'policy', 'policies')}</small></div>`).join('')
+    || `<p class="empty">${search ? 'No match.' : 'No clients yet.'}</p>`;
 }
 
 function clientsScreen() {
-  return `<div class="top"><h1>Clients</h1><button class="primary" data-act="client">Add client</button></div>
-    <div class="actions"><button data-act="import">Import from PDF</button></div>
-    <input id="search" type="search" placeholder="Name, phone or policy number" aria-label="Search clients" value="${esc(search)}">
+  return `<div class="split"><h1>Clients <span class="muted">${data.clients.length}</span></h1><button class="primary" data-act="client">Add client</button></div>
+    <input id="search" type="search" placeholder="Search name, phone or policy number" aria-label="Search clients" value="${esc(search)}">
     <div id="rows">${clientRows()}</div>`;
 }
 
@@ -126,16 +167,22 @@ function clientScreen(id) {
   const c = client(id);
   if (!c) return `<p class="empty">Client not found.</p>`;
   const policies = data.policies.filter(p => p.client_id === id);
+  const detail = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
   return `<a class="back" href="#clients">← Clients</a>
-    <div class="top"><h1>${esc(c.name)}</h1><button data-act="client" data-id="${esc(id)}">Edit</button></div>
-    <p>${esc(c.phone || 'No phone')}${c.dob ? ` · born ${date(c.dob)}` : ''}</p>
-    ${c.address ? `<p>${esc(c.address)}</p>` : ''}${c.notes ? `<p class="notes">${esc(c.notes)}</p>` : ''}
-    <div class="actions">${contact(c, `Dear ${c.name}, `)}</div>
-    <div class="top"><h2>Policies</h2><button class="primary" data-act="policy" data-client="${esc(id)}">Add policy</button></div>
+    <section class="panel">
+      <div class="split">
+        <div class="person"><span class="avatar big" aria-hidden="true">${esc(initials(c.name))}</span>
+          <span><h1>${esc(c.name)}</h1><small>${esc(c.phone || 'No phone')}${c.dob ? ` · born ${date(c.dob)}` : ''}</small></span></div>
+        <button data-act="client" data-id="${esc(id)}">Edit</button>
+      </div>
+      ${c.address ? `<p>${esc(c.address)}</p>` : ''}${c.notes ? `<p class="notes">${esc(c.notes)}</p>` : ''}
+      <div class="actions">${contact(c, `Dear ${c.name}, `)}</div>
+    </section>
+    <div class="split"><h2>Policies</h2><button class="primary" data-act="policy" data-client="${esc(id)}">Add policy</button></div>
     ${policies.map(p => `<article class="card">
-      <header><span>${esc(p.policy_no)}</span><strong>${money(p.premium)}</strong></header>
-      <p>${esc(p.plan || 'Policy')} · ${esc(p.mode)}${p.sum_assured ? ` · sum assured ${money(p.sum_assured)}` : ''}${p.closed ? ' · closed' : ''}</p>
-      <p>Started ${date(p.start_date)} · next due ${date(p.next_due)} · matures ${date(p.maturity_date)}</p>
+      <div class="split"><b>${esc(p.policy_no)}${p.closed ? ' <span class="badge">Closed</span>' : ''}</b><strong class="amount">${money(p.premium)}</strong></div>
+      <dl>${detail('Plan', esc(p.plan || '–'))}${detail('Paid', esc(p.mode))}${detail('Sum assured', p.sum_assured ? money(p.sum_assured) : '–')}
+        ${detail('Started', date(p.start_date))}${detail('Next due', date(p.next_due))}${detail('Matures', date(p.maturity_date))}</dl>
       <footer><button data-act="policy" data-client="${esc(id)}" data-id="${esc(p.id)}">Edit</button></footer>
     </article>`).join('') || '<p class="empty">No policies yet.</p>'}`;
 }
@@ -147,30 +194,58 @@ function datesScreen() {
   const maturing = data.policies.filter(p => !p.closed && p.maturity_date)
     .map(p => ({ p, c: client(p.client_id), days: daysBetween(today(), p.maturity_date) }))
     .filter(x => x.days >= 0 && x.days <= 90).sort((a, b) => a.days - b.days);
-  const card = (c, line, message) => `<article class="card"><header><a href="#client/${esc(c.id)}">${esc(c.name)}</a></header>
-    <p>${line}</p><footer>${contact(c, message)}</footer></article>`;
+  const card = (c, line, message) => `<article class="card">${who(c, line)}<footer>${contact(c, message)}</footer></article>`;
   return `<h1>Dates</h1>
     <h2>Birthdays, next 30 days</h2>
-    ${birthdays.map(({ c, days }) => card(c, days === 0 ? 'Today' : `In ${days} days`, `Dear ${c.name}, wishing you a very happy birthday!`)).join('') || '<p class="empty">None coming up.</p>'}
+    ${birthdays.map(({ c, days }) => card(c, days === 0 ? 'Today' : `In ${plural(days, 'day')}`, `Dear ${c.name}, wishing you a very happy birthday!`)).join('') || '<p class="empty">None coming up. Birthdays appear once you add a date of birth to a client.</p>'}
     <h2>Maturities, next 90 days</h2>
     ${maturing.map(({ p, c }) => card(c, `${esc(p.policy_no)} matures ${date(p.maturity_date)}`, `Dear ${c.name}, your policy ${p.policy_no} matures on ${date(p.maturity_date)}. Let us get the documents ready.`)).join('') || '<p class="empty">None coming up.</p>'}`;
 }
 
-function render() {
-  const [view, id] = location.hash.slice(1).split('/');
-  const screen = { clients: clientsScreen, client: clientScreen, dates: datesScreen }[view] ?? dueScreen;
-  app.innerHTML = screen(id) + `<p class="account">${esc(user.email)}
-    <button class="link" data-act="out">Sign out</button></p>
-    <div class="actions"><button data-act="backup">Download backup</button><button data-act="restore">Restore backup</button></div>
+const field = (label, name, value, attrs = '') => `<label>${label}<input name="${name}" value="${esc(value)}" ${attrs}></label>`;
+
+function settingsScreen() {
+  const p = profile();
+  const action = (act, title, text) => `<button class="item" data-act="${act}"><b>${title}</b><small>${text}</small></button>`;
+  return `<h1>Settings</h1>
+    <h2>Profile</h2>
+    <form class="panel" data-form="profile">
+      ${field('Your name', 'name', p.name, 'autocomplete="name" maxlength="60" required')}
+      ${field('Mobile number', 'phone', p.phone, 'type="tel" autocomplete="tel" maxlength="20"')}
+      ${field('Agency code', 'agency_code', p.agency_code, 'maxlength="30"')}
+      ${field('Branch', 'branch', p.branch, 'maxlength="60"')}
+      <p class="fine">Your name and mobile number are added to the end of WhatsApp messages.</p>
+      <button class="primary">Save profile</button>
+    </form>
+    <h2>Your data</h2>
+    <div class="panel list">
+      ${action('import', 'Import from PDF', 'Add or update clients from a Policy Register')}
+      ${action('backup', 'Download backup', `${plural(data.clients.length, 'client')} and ${plural(data.policies.length, 'policy', 'policies')}`)}
+      ${action('restore', 'Restore backup', 'Adds and replaces records. Nothing is deleted')}
+    </div>
+    <h2>Account</h2>
+    <form class="panel" data-form="password">
+      <p class="muted">Signed in as ${esc(user.email)}</p>
+      ${field('New password', 'password', '', 'type="password" autocomplete="new-password" minlength="8" required')}
+      <button>Change password</button>
+    </form>
+    <p class="fine">Your clients and policies are visible only to your account. Backup files are not password protected, so keep them private. Renewal Book is an independent tool, not made or endorsed by LIC of India.</p>
     <input id="file" type="file" accept=".json,application/json" hidden>
     <input id="pdf" type="file" accept=".pdf,application/pdf" hidden>`;
-  const current = view === 'client' ? 'clients' : ['clients', 'dates'].includes(view) ? view : 'due';
+}
+
+function render() {
+  const [view, id] = location.hash.slice(1).split('/');
+  const screen = { clients: clientsScreen, client: clientScreen, dates: datesScreen, settings: settingsScreen }[view] ?? dueScreen;
+  app.innerHTML = screen(id);
+  const name = profile().name || 'Set up profile';
+  document.querySelector('#who').innerHTML = `<span class="avatar small" aria-hidden="true">${esc(profile().name ? initials(name) : '+')}</span><span>${esc(name)}</span>`;
+  document.querySelector('#gear').toggleAttribute('aria-current', view === 'settings');
+  const current = view === 'client' ? 'clients' : ['clients', 'dates', 'settings'].includes(view) ? view : 'due';
   for (const a of tabs.children) a.toggleAttribute('aria-current', a.hash === '#' + current);
 }
 
 // ---------- forms ----------
-const field = (label, name, value, attrs = '') => `<label>${label}<input name="${name}" value="${esc(value)}" ${attrs}></label>`;
-
 function openForm(kind, title, fields, base, after) {
   sheet.innerHTML = `<form><h2>${title}</h2>${fields}
     <div class="actions"><button class="primary">Save</button><button type="button" data-act="close">Cancel</button>
@@ -233,7 +308,7 @@ function downloadBackup() {
   a.download = `lic-backup-${today()}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-  toast(`Backup of ${data.clients.length} clients and ${data.policies.length} policies downloaded.`);
+  toast(`Backup of ${plural(data.clients.length, 'client')} and ${plural(data.policies.length, 'policy', 'policies')} downloaded.`);
 }
 
 async function restoreBackup(file) {
@@ -267,6 +342,7 @@ function showImportResult({ rows, skipped, totalPremium }, plan) {
   const check = totalPremium === null ? ''
     : read === totalPremium ? `Premiums read add up to the PDF's total, ${money(read)}.`
     : `Check the data: premiums read total ${money(read)}, but the PDF says ${money(totalPremium)}.`;
+  document.querySelector('#toast').classList.remove('on');
   sheet.innerHTML = `<h2>Import finished</h2>
     <p>${plan.added.clients} new clients, ${plan.added.policies} new policies, ${plan.updated} policies updated.</p>
     <p>${check}</p>
@@ -285,12 +361,19 @@ document.addEventListener('click', async e => {
     if (act === 'backup') { data = await store.load(); downloadBackup(); }
     if (act === 'restore') document.querySelector('#file').click();
     if (act === 'import') document.querySelector('#pdf').click();
+    if (act === 'forgot') {
+      const email = app.querySelector('[name=email]');
+      if (!email.value || !email.checkValidity()) { email.focus(); return toast('Type your email first.'); }
+      await store.resetPassword(email.value);
+      toast('If that email has an account, a reset link is on its way.');
+    }
     if (act === 'out') {
       await store.signOut();
       history.replaceState(null, '', location.pathname);
       data = { clients: [], policies: [] };
       user = null;
       search = '';
+      app.innerHTML = ''; // no client details may stay on screen
       await start();
     }
     if (act === 'client') clientForm(client(id));
@@ -308,6 +391,19 @@ document.addEventListener('click', async e => {
     }
   } catch (err) { el.disabled = false; toast(explain(err)); }
 });
+document.addEventListener('submit', async e => {
+  const kind = e.target.dataset.form;
+  if (!kind) return;
+  e.preventDefault();
+  const values = Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, v.trim()]));
+  const button = e.target.querySelector('button');
+  button.disabled = true;
+  try {
+    if (kind === 'profile') { user = await store.saveProfile(values); render(); toast('Profile saved.'); }
+    if (kind === 'password') { await store.changePassword(new FormData(e.target).get('password')); e.target.reset(); toast('Password changed.'); }
+  } catch (err) { toast(explain(err)); }
+  button.disabled = false;
+});
 document.addEventListener('input', e => {
   if (e.target.id !== 'search') return;
   search = e.target.value;
@@ -319,6 +415,6 @@ document.addEventListener('change', e => {
   handler(e.target.files[0]);
   e.target.value = ''; // so the same file can be chosen again
 });
-addEventListener('hashchange', () => user && render());
+addEventListener('hashchange', () => { if (user && !store.recovery) { render(); scrollTo(0, 0); } });
 
 start();
