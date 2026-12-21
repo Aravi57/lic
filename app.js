@@ -1,6 +1,6 @@
 import { cloudStore } from './store.js';
 import { readPdf, parseRegister, planImport, readHeading, classify, policyNumbers, planStatus, REPORTS } from './import.js';
-import { iso, daysBetween, dueStatus, inForce, report, premiumsDone, CLAIMS, endsPolicy, nextDueAfterPayment, daysToAnniversary, waNumber, makeBackup, planRestore, MONTHS } from './logic.js';
+import { iso, daysBetween, dueStatus, inForce, report, premiumsDone, CLAIMS, endsPolicy, withCommission, commissionIn, nextDueAfterPayment, daysToAnniversary, waNumber, makeBackup, planRestore, MONTHS } from './logic.js';
 
 const app = document.querySelector('#app');
 const bar = document.querySelector('#bar');
@@ -9,7 +9,7 @@ const sheet = document.querySelector('#sheet');
 let store, user, data = { clients: [], policies: [] }, search = '';
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const money = n => '₹' + Number(n || 0).toLocaleString('en-IN');
+const money = n => '₹' + Number(n || 0).toLocaleString('en-IN', Number.isInteger(Number(n || 0)) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const date = s => s ? new Date(s + 'T00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '–';
 const today = () => iso(new Date());
 const client = id => data.clients.find(c => c.id === id);
@@ -166,7 +166,7 @@ function paidupScreen() {
 const unpaid = p => p.lapsed_on ? `Listed as lapsed on ${date(p.lapsed_on)}` : `Unpaid since ${date(p.next_due)}`;
 
 // A policy in a list: who, what, and where it stands.
-function listCard(p) {
+function listCard(p, month) {
   const c = client(p.client_id);
   const status = dueStatus(p, today());
   const note = p.claims?.length ? p.claims.map(x => CLAIMS[x.type]).join(', ')
@@ -175,7 +175,7 @@ function listCard(p) {
     : p.next_due && !premiumsDone(p) ? `Next due ${date(p.next_due)}` : 'No premium due';
   return `<article class="card">
     <div class="split">${who(c, `${esc(p.policy_no)} · ${esc(p.mode)}`)}<strong class="amount">${money(p.premium)}</strong></div>
-    <p class="meta">${note}${p.plan ? ` · plan ${esc(p.plan)}` : ''}</p>
+    <p class="meta">${month ? `Commission ${money(commissionIn(p, month))} · ` : ''}${note}${p.plan ? ` · plan ${esc(p.plan)}` : ''}</p>
     <footer>${contact(c, `Dear ${c.name}, `)}</footer>
   </article>`;
 }
@@ -187,19 +187,20 @@ function inforceScreen() {
   return `<a class="back" href="#due">← Due</a>
     <h1>In force <span class="muted">${list.length}</span></h1>
     <p class="muted">Policies that are not claimed, matured, lapsed or paid up.</p>
-    ${list.map(listCard).join('') || '<p class="empty">No policies in force.</p>'}`;
+    ${list.map(p => listCard(p)).join('') || '<p class="empty">No policies in force.</p>'}`;
 }
 
 // Opened from an item on the Reports page: #list/<group>/<item>
 function listScreen(group, item = '') {
   const key = decodeURIComponent(item);
   const list = byName(report(data.policies, today()).lists[`${group}/${key}`] ?? []);
-  const title = group === 'months' ? `Premium due in ${monthName(key, { month: 'short', year: 'numeric' })}`
+  const title = group === 'commission' ? `Commission, ${monthName(key, { month: 'short', year: 'numeric' })}`
+    : group === 'months' ? `Premium due in ${monthName(key, { month: 'short', year: 'numeric' })}`
     : group === 'years' ? `Started in ${fy(Number(key))}`
     : group === 'modes' ? `${capital(key)} premiums` : key;
   return `<a class="back" href="#reports">← Reports</a>
     <h1>${esc(title)} <span class="muted">${list.length}</span></h1>
-    ${list.map(listCard).join('') || '<p class="empty">No policies here.</p>'}`;
+    ${list.map(p => listCard(p, group === 'commission' ? key : undefined)).join('') || '<p class="empty">No policies here.</p>'}`;
 }
 
 function policyState(p) {
@@ -253,7 +254,8 @@ function clientScreen(id) {
         ${detail('Started', date(p.start_date))}${detail('Next due', date(p.next_due))}${detail('Matures', date(p.maturity_date))}</dl>
       ${(p.claims ?? []).map((claim, i) => `<p class="claim"><span><b>${esc(CLAIMS[claim.type] ?? 'Claim')}</b> · ${date(claim.date)}</span>
         <button class="link" data-act="unclaim" data-id="${esc(p.id)}" data-index="${i}">Remove</button></p>`).join('')}
-      <footer>${p.claims?.length ? '' : `<button class="soft" data-act="claim" data-id="${esc(p.id)}">Claim</button>`}<button data-act="policy" data-client="${esc(id)}" data-id="${esc(p.id)}">Edit</button></footer>
+      ${commissionLines(p)}
+      <footer>${p.claims?.length ? '' : `<button class="soft" data-act="claim" data-id="${esc(p.id)}">Claim</button>`}<button data-act="commission" data-id="${esc(p.id)}">Commission</button><button data-act="policy" data-client="${esc(id)}" data-id="${esc(p.id)}">Edit</button></footer>
     </article>`; }).join('') || '<p class="empty">No policies yet.</p>'}`;
 }
 
@@ -313,6 +315,15 @@ function bars(title, note, rows, format = String) {
   </section>`;
 }
 
+function commissionReport(c) {
+  if (!c.any) return '<section class="panel"><b>Commission</b><p class="fine">Nothing recorded yet. Open a policy and tap Commission.</p></section>';
+  const name = m => monthName(m.month, { month: 'short', year: 'numeric' });
+  return `<section class="panel"><b>Commission</b><dl class="figures"><div><dt>This financial year</dt><dd>${money(c.year)}</dd></div>
+      <div><dt>This month</dt><dd>${money(c.months.at(-1).amount)}</dd></div></dl></section>
+    ${columns('Commission by month', 'Last 12 months, as recorded here.',
+      c.months.map(m => ({ label: monthName(m.month, { month: 'narrow' }), name: name(m), value: m.amount, extra: plural(m.count, 'policy', 'policies'), href: listLink('commission', m.month) })), money)}`;
+}
+
 function reportsScreen() {
   if (!data.policies.length) return '<h1>Reports</h1><p class="empty">Reports appear once you have policies. Import your register in Settings.</p>';
   const r = report(data.policies, today());
@@ -330,6 +341,7 @@ function reportsScreen() {
       <b>Business in force</b>
       <dl class="figures">${figure('Premium a year', money(r.yearlyPremium))}${figure('Sum assured', money(r.sumAssured))}${figure('Clients', r.clients)}${figure('Policies retained', r.retention === null ? '–' : `${r.retention}%`)}</dl>
     </section>
+    ${commissionReport(r.commission)}
     ${columns('Premium falling due', 'Next 12 months, from policies in force. Overdue amounts from earlier months are not included.',
       r.months.map(m => ({ label: monthName(m.month, { month: 'narrow' }), name: monthName(m.month, { month: 'short', year: 'numeric' }), value: m.premium, extra: cases(m.count), href: listLink('months', m.month) })), money)}
     ${columns('New annual premium', 'By financial year of the start date, last 10 years.',
@@ -454,6 +466,39 @@ function policyForm(clientId, p = {}) {
     });
 }
 
+// ---------- commission ----------
+function commissionLines(p) {
+  const list = p.commissions ?? [];
+  if (!list.length) return '';
+  const total = list.reduce((sum, c) => sum + Number(c.amount), 0);
+  return `<details class="numbers commission"><summary>Commission received ${money(total)}</summary><table><tbody>${[...list].reverse()
+    .map(c => `<tr><td>${monthName(c.month, { month: 'short', year: 'numeric' })}</td><td>${money(c.amount)}</td></tr>`).join('')}</tbody></table></details>`;
+}
+
+function commissionForm(p) {
+  const month = today().slice(0, 7);
+  sheet.innerHTML = `<form><h2>Commission on policy ${esc(p.policy_no)}</h2>
+    ${field('Month', 'month', month, 'type="month" required')}
+    ${field('Commission received (₹)', 'amount', commissionIn(p, month) || '', 'type="number" min="0" step="0.01" inputmode="decimal" required')}
+    <p class="fine">Saving a month again replaces its amount. Enter 0 to remove it.</p>
+    <div class="actions"><button class="primary">Save</button><button type="button" data-act="close">Cancel</button></div></form>`;
+  const form = sheet.querySelector('form');
+  form.month.onchange = () => { form.amount.value = commissionIn(p, form.month.value) || ''; };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const save = form.querySelector('.primary');
+    save.disabled = true;
+    try {
+      await store.save('policies', { ...p, commissions: withCommission(p, form.month.value, Number(form.amount.value)) });
+      data = await store.load();
+      sheet.close();
+      render();
+      toast('Commission saved.');
+    } catch (err) { save.disabled = false; toast(explain(err)); }
+  };
+  sheet.showModal();
+}
+
 // ---------- claims ----------
 function claimForm(p) {
   sheet.innerHTML = `<form><h2>Claim on policy ${esc(p.policy_no)}</h2>
@@ -521,6 +566,7 @@ async function importPdfs(files) {
         const pages = await readPdf(file);
         const heading = readHeading(pages);
         const type = classify(heading);
+        if (/commission/i.test(heading)) throw new Error('Not changed: commission statements cannot be read yet.');
         // Anything naming no report type may still be a register; parseRegister refuses it otherwise.
         if (!type && /surrender|death|matur|claim|survival|laps/i.test(heading)) {
           throw new Error(`Not changed: "${heading.slice(0, 90)}" does not clearly say which claim or lapsed report this is.`);
@@ -606,6 +652,7 @@ document.addEventListener('click', async e => {
     }
     if (act === 'client') clientForm(client(id));
     if (act === 'policy') policyForm(el.dataset.client, data.policies.find(p => p.id === id));
+    if (act === 'commission') commissionForm(data.policies.find(p => p.id === id));
     if (act === 'claim') claimForm(data.policies.find(p => p.id === id));
     if (act === 'unclaim') await removeClaim(data.policies.find(p => p.id === id), Number(el.dataset.index));
     if (act === 'paid') {

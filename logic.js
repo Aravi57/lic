@@ -91,6 +91,31 @@ function tally(rows, key, value = () => 1) {
   return [...sums].sort((a, b) => b[1] - a[1]);
 }
 
+// ---------- commission ----------
+// One entry a month: saving a month again replaces it, and 0 removes it.
+export function withCommission(p, month, amount) {
+  const others = (p.commissions ?? []).filter(c => c.month !== month);
+  return (amount > 0 ? [...others, { month, amount }] : others).sort((a, b) => a.month.localeCompare(b.month));
+}
+
+export const commissionIn = (p, month) => (p.commissions ?? []).find(c => c.month === month)?.amount ?? 0;
+
+// The last 12 months, this one last, and the total for this financial year.
+function commissionSummary(policies, today, add) {
+  const start = today.slice(0, 8) + '01';
+  const months = Array.from({ length: 12 }, (_, i) => ({ month: addMonths(start, i - 11).slice(0, 7), amount: 0, count: 0 }));
+  let year = 0, any = false;
+  for (const p of policies) {
+    for (const { month, amount } of p.commissions ?? []) {
+      any = true;
+      if (financialYear(month + '-01') === financialYear(today)) year += Number(amount);
+      const slot = months.find(m => m.month === month);
+      if (slot) { slot.amount += Number(amount); slot.count++; add(`commission/${month}`, p); }
+    }
+  }
+  return { months, year, any };
+}
+
 // LIC writes a plan as table/term/paying-term; group by the table number.
 function planName(p) {
   const parts = String(p.plan ?? '').split('/');
@@ -120,6 +145,7 @@ export function report(policies, today, years = 10) {
     sumAssured: totals(live).sumAssured,
     clients: new Set(live.map(p => p.client_id)).size,
     months: collections(live, today, add),
+    commission: commissionSummary(policies, today, add),
     // Claimed policies are listed by claim type. An SB claim leaves the policy running, so it also counts above.
     states: [
       ...tally(policies.filter(p => !p.claims?.some(c => endsPolicy(c.type))), p => state(p, today)),
@@ -154,7 +180,7 @@ export function waNumber(phone) {
 
 // ---------- backup and restore ----------
 const CLIENT_FIELDS = ['name', 'phone', 'dob', 'address', 'notes'];
-const POLICY_FIELDS = ['claims', 'policy_no', 'plan', 'sum_assured', 'premium', 'mode', 'start_date', 'maturity_date', 'next_due', 'closed', 'lapsed_on'];
+const POLICY_FIELDS = ['claims', 'policy_no', 'plan', 'sum_assured', 'premium', 'mode', 'start_date', 'maturity_date', 'next_due', 'closed', 'lapsed_on', 'commissions'];
 const pick = (row, fields) => Object.fromEntries(fields.map(f => [f, row[f] ?? null]));
 
 export function makeBackup(data, now = new Date()) {
@@ -200,8 +226,10 @@ export function planRestore(backup, current) {
     const match = current.policies.find(x => x.policy_no === p.policy_no);
     // A backup made before claims were recorded must not erase them.
     const claims = Array.isArray(p.claims) ? p.claims : match?.claims ?? [];
+    // Likewise for a backup made before commission was recorded.
+    const commissions = Array.isArray(p.commissions) ? p.commissions : match?.commissions ?? [];
     const lapsed_on = p.lapsed_on === undefined ? match?.lapsed_on ?? null : p.lapsed_on;
-    return { id: target(match), client_id: ids.get(p.client_id), ...pick(p, POLICY_FIELDS), claims, lapsed_on, closed: Boolean(p.closed) };
+    return { id: target(match), client_id: ids.get(p.client_id), ...pick(p, POLICY_FIELDS), claims, lapsed_on, commissions, closed: Boolean(p.closed) };
   });
   return { clients, policies, added, updated };
 }

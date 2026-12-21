@@ -49,3 +49,6 @@ alter table public.la_policies add column claims jsonb not null default '[]'::js
 
 -- Set when a lapsed report from LIC lists the policy; cleared once a premium is paid.
 alter table public.la_policies add column lapsed_on date;
+
+-- Commission received on a policy, one entry a month: [{"month": "2026-12", "amount": 250}]
+alter table public.la_policies add column commissions jsonb not null default '[]'::jsonb check (jsonb_typeof(commissions) = 'array');

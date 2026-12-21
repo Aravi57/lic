@@ -76,7 +76,7 @@ export function parseRegister(pages) {
 
 const nameKey = name => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const CLIENT = ['id', 'name', 'phone', 'dob', 'address', 'notes'];
-const POLICY = ['id', 'client_id', 'policy_no', 'plan', 'sum_assured', 'premium', 'mode', 'start_date', 'maturity_date', 'next_due', 'closed', 'claims', 'lapsed_on'];
+const POLICY = ['id', 'client_id', 'policy_no', 'plan', 'sum_assured', 'premium', 'mode', 'start_date', 'maturity_date', 'next_due', 'closed', 'claims', 'lapsed_on', 'commissions'];
 const pick = (row, fields) => Object.fromEntries(fields.map(f => [f, row[f] ?? null]));
 
 // What to write so the saved data matches the register. Nothing is deleted, and details
@@ -133,7 +133,7 @@ export function planImport(rows, current, newId = () => crypto.randomUUID()) {
       policies.push(pick({ ...details, id: newId(), client_id: clientFor(row), closed: false, claims: [] }, POLICY));
     }
   }
-  for (const p of policies) { p.closed = Boolean(p.closed); p.claims ??= []; }
+  for (const p of policies) { p.closed = Boolean(p.closed); p.claims ??= []; p.commissions ??= []; }
   return { clients: [...writes.values()], policies, added, updated, duplicates };
 }
 
@@ -189,6 +189,7 @@ export function planStatus(type, numbers, current, today) {
     const next = pick({ ...p, ...change }, POLICY);
     next.closed = Boolean(next.closed);
     next.claims ??= [];
+    next.commissions ??= [];
     policies.push(next);
   }
   return { clients: [], policies, unknown, unchanged };

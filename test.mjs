@@ -102,4 +102,11 @@ assert.equal(planStatus('sb', ['123456789'], one, '2026-12-21').policies[0].clos
 const lapsed = planStatus('lapsed', ['123456789'], one, '2026-12-21').policies;
 assert.equal(dueStatus(lapsed[0], '2026-12-21'), 'lapsed');
 assert.equal(planStatus('lapsed', ['123456789'], { policies: lapsed }, '2026-12-21').policies.length, 0);
+const { withCommission, commissionIn } = await import('./logic.js');
+const paid = { ...book[0], commissions: withCommission({ commissions: [{ month: '2026-03', amount: 40 }] }, '2026-12', 100) };
+assert.equal(commissionIn(paid, '2026-12'), 100);
+assert.equal(withCommission(paid, '2026-12', 120).length, 2);
+assert.equal(withCommission(paid, '2026-12', 0).length, 1);
+const earned = report([paid], '2026-12-21');
+assert.deepEqual([earned.commission.year, earned.commission.months.at(-1).amount, earned.lists['commission/2026-12'].length], [100, 100, 1]);
 console.log('all checks passed');
