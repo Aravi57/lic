@@ -111,6 +111,10 @@ th:first-child, td:first-child { text-align: left; white-space: nowrap; }
 .bar strong { font-variant-numeric: tabular-nums; }
 .bar i { grid-column: 1 / -1; height: 10px; margin-top: 4px; background: var(--brand-2); border-radius: 0 4px 4px 0; }
 
+a.bar { color: inherit; text-decoration: none; }
+a.bar:active { opacity: .6; }
+.chart output a { margin-left: 8px; white-space: nowrap; }
+
 /* controls */
 button, .btn { font: inherit; min-height: 44px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
 .iconbtn { border: 0; background: none; color: #fff; }

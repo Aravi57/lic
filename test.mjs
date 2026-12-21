@@ -82,4 +82,8 @@ assert.deepEqual(withClaims.states, [['In force', 1], ['Maturity claim', 0], ['S
 assert.deepEqual([r.months.length, r.months[0].month, r.months.reduce((s, m) => s + m.count, 0)], [12, '2026-12', 4]); // quarterly: Feb, May, Aug, Nov
 assert.deepEqual(r.topClients, [['a', 400]]);
 assert.deepEqual(r.years.slice(0, 2).map(y => [y.year, y.policies, y.premium]), [[2026, 1, 400], [2025, 1, 500]]);
+// Every item on the Reports page opens a list that matches its figure.
+for (const [label, n] of withClaims.states) assert.equal(withClaims.lists[`states/${label}`]?.length ?? 0, n, label);
+for (const m of r.months) assert.equal(r.lists[`months/${m.month}`]?.length ?? 0, m.count);
+for (const y of r.years) assert.equal(r.lists[`years/${y.year}`]?.length ?? 0, y.policies);
 console.log('all checks passed');

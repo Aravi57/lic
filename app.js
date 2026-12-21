@@ -163,20 +163,43 @@ function paidupScreen() {
     ${list.map(dueCard).join('') || '<p class="empty">No paid up policies.</p>'}`;
 }
 
+// A policy in a list: who, what, and where it stands.
+function listCard(p) {
+  const c = client(p.client_id);
+  const status = dueStatus(p, today());
+  const note = p.claims?.length ? p.claims.map(x => CLAIMS[x.type]).join(', ')
+    : status === 'matured' ? `Matured ${date(p.maturity_date)}`
+    : status === 'lapsed' || status === 'paidup' ? `Unpaid since ${date(p.next_due)}`
+    : p.next_due && !premiumsDone(p) ? `Next due ${date(p.next_due)}` : 'No premium due';
+  return `<article class="card">
+    <div class="split">${who(c, `${esc(p.policy_no)} · ${esc(p.mode)}`)}<strong class="amount">${money(p.premium)}</strong></div>
+    <p class="meta">${note}${p.plan ? ` · plan ${esc(p.plan)}` : ''}</p>
+    <footer>${contact(c, `Dear ${c.name}, `)}</footer>
+  </article>`;
+}
+
+const byName = policies => [...policies].sort((a, b) => client(a.client_id).name.localeCompare(client(b.client_id).name));
+
 function inforceScreen() {
-  const list = data.policies.filter(p => inForce(p, today()))
-    .map(p => ({ p, c: client(p.client_id) })).sort((a, b) => a.c.name.localeCompare(b.c.name));
+  const list = byName(data.policies.filter(p => inForce(p, today())));
   return `<a class="back" href="#due">← Due</a>
     <h1>In force <span class="muted">${list.length}</span></h1>
     <p class="muted">Policies that are not claimed, matured, lapsed or paid up.</p>
-    ${list.map(({ p, c }) => `<article class="card">
-      <div class="split">${who(c, `${esc(p.policy_no)} · ${esc(p.mode)}`)}<strong class="amount">${money(p.premium)}</strong></div>
-      <p class="meta">${p.next_due && !premiumsDone(p) ? `Next due ${date(p.next_due)}` : 'No premium due'}${p.plan ? ` · plan ${esc(p.plan)}` : ''}</p>
-      <footer>${contact(c, `Dear ${c.name}, `)}</footer>
-    </article>`).join('') || '<p class="empty">No policies in force.</p>'}`;
+    ${list.map(listCard).join('') || '<p class="empty">No policies in force.</p>'}`;
 }
 
-// Status line shown on a policy under its client.
+// Opened from an item on the Reports page: #list/<group>/<item>
+function listScreen(group, item = '') {
+  const key = decodeURIComponent(item);
+  const list = byName(report(data.policies, today()).lists[`${group}/${key}`] ?? []);
+  const title = group === 'months' ? `Premium due in ${monthName(key, { month: 'short', year: 'numeric' })}`
+    : group === 'years' ? `Started in ${fy(Number(key))}`
+    : group === 'modes' ? `${capital(key)} premiums` : key;
+  return `<a class="back" href="#reports">← Reports</a>
+    <h1>${esc(title)} <span class="muted">${list.length}</span></h1>
+    ${list.map(listCard).join('') || '<p class="empty">No policies here.</p>'}`;
+}
+
 function policyState(p) {
   const status = dueStatus(p, today());
   if (status === 'matured') return { status, badge: 'Matured', note: `Matured on ${date(p.maturity_date)}. Check that the maturity claim has been settled.` };
@@ -257,13 +280,19 @@ function maturingScreen() {
 
 // ---------- reports ----------
 // One series per chart, so one colour and no legend. Tap or hover a column for its figure.
+const fy = year => `${year}-${String(year + 1).slice(2)}`;
+const monthName = (month, options) => new Date(month + '-01T00:00').toLocaleDateString('en-IN', options);
+const capital = word => word.charAt(0).toUpperCase() + word.slice(1);
+const listLink = (group, item) => `#list/${group}/${encodeURIComponent(item)}`;
+const readout = (tip, href) => `${esc(tip)}${href ? ` <a href="${href}">See list ›</a>` : ''}`;
+
 function columns(title, note, points, format) {
   const max = Math.max(...points.map(p => p.value), 1);
   const peak = points.reduce((a, b) => (b.value > a.value ? b : a));
   const tip = p => `${p.name}: ${format(p.value)}${p.extra ? `, ${p.extra}` : ''}`;
   return `<section class="panel chart"><b>${title}</b><p class="fine">${note}</p>
-    <output>${tip(peak)}</output>
-    <div class="columns">${points.map(p => `<button type="button" data-tip="${esc(tip(p))}" aria-label="${esc(tip(p))}">
+    <output>${readout(tip(peak), peak.value ? peak.href : '')}</output>
+    <div class="columns">${points.map(p => `<button type="button" data-tip="${esc(tip(p))}" data-href="${p.value ? p.href : ''}" aria-label="${esc(tip(p))}">
       <span class="plot"><i style="height:${p.value ? Math.max(2, 100 * p.value / max) : 0}%"></i></span><small>${p.label}</small></button>`).join('')}</div>
     <details class="numbers"><summary>Show numbers</summary><table><tbody>${points.map(p => `<tr><td>${p.name}</td><td>${format(p.value)}</td></tr>`).join('')}</tbody></table></details>
   </section>`;
@@ -272,8 +301,13 @@ function columns(title, note, points, format) {
 function bars(title, note, rows, format = String) {
   if (!rows.length) return '';
   const max = Math.max(...rows.map(r => r[1]), 1);
+  // A row with a link opens the list behind it.
+  const row = ([label, value, href]) => {
+    const tag = href && value ? 'a' : 'div';
+    return `<${tag} class="bar"${tag === 'a' ? ` href="${href}"` : ''}><span>${esc(label)}${tag === 'a' ? ' ›' : ''}</span><strong>${format(value)}</strong><i style="width:${value ? Math.max(1, 100 * value / max) : 0}%"></i></${tag}>`;
+  };
   return `<section class="panel chart"><b>${title}</b><p class="fine">${note}</p>
-    ${rows.map(([label, value]) => `<div class="bar"><span>${esc(label)}</span><strong>${format(value)}</strong><i style="width:${value ? Math.max(1, 100 * value / max) : 0}%"></i></div>`).join('')}
+    ${rows.map(row).join('')}
   </section>`;
 }
 
@@ -281,9 +315,7 @@ function reportsScreen() {
   if (!data.policies.length) return '<h1>Reports</h1><p class="empty">Reports appear once you have policies. Import your register in Settings.</p>';
   const r = report(data.policies, today());
   const [now] = r.years;
-  const fy = year => `${year}-${String(year + 1).slice(2)}`;
   const figure = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
-  const monthName = (month, options) => new Date(month + '-01T00:00').toLocaleDateString('en-IN', options);
   const cases = n => plural(n, 'premium');
   const years = [...r.years].reverse();
   const plans = r.plans.length > 7 ? [...r.plans.slice(0, 6), ['Other plans', r.plans.slice(6).reduce((s, x) => s + x[1], 0)]] : r.plans;
@@ -297,15 +329,15 @@ function reportsScreen() {
       <dl class="figures">${figure('Premium a year', money(r.yearlyPremium))}${figure('Sum assured', money(r.sumAssured))}${figure('Clients', r.clients)}${figure('Policies retained', r.retention === null ? '–' : `${r.retention}%`)}</dl>
     </section>
     ${columns('Premium falling due', 'Next 12 months, from policies in force. Overdue amounts from earlier months are not included.',
-      r.months.map(m => ({ label: monthName(m.month, { month: 'narrow' }), name: monthName(m.month, { month: 'short', year: 'numeric' }), value: m.premium, extra: cases(m.count) })), money)}
+      r.months.map(m => ({ label: monthName(m.month, { month: 'narrow' }), name: monthName(m.month, { month: 'short', year: 'numeric' }), value: m.premium, extra: cases(m.count), href: listLink('months', m.month) })), money)}
     ${columns('New annual premium', 'By financial year of the start date, last 10 years.',
-      years.map(y => ({ label: String(y.year).slice(2), name: fy(y.year), value: y.premium })), money)}
+      years.map(y => ({ label: String(y.year).slice(2), name: fy(y.year), value: y.premium, href: listLink('years', y.year) })), money)}
     ${columns('New policies', 'By financial year of the start date, last 10 years.',
-      years.map(y => ({ label: String(y.year).slice(2), name: fy(y.year), value: y.policies })), v => plural(v, 'policy', 'policies'))}
-    ${bars('Where your policies stand', `All ${data.policies.length} policies saved here. A policy with an SB claim keeps running, so it is counted twice.`, r.states)}
-    ${bars('How premiums are paid', 'Policies in force.', r.modes.map(([mode, n]) => [mode[0].toUpperCase() + mode.slice(1), n]))}
-    ${bars('Plans you sell most', 'Policies in force, by plan number.', plans)}
-    ${bars('Top clients', 'Premium a year on policies in force.', r.topClients.map(([id, v]) => [client(id)?.name ?? 'Unknown', v]), money)}
+      years.map(y => ({ label: String(y.year).slice(2), name: fy(y.year), value: y.policies, href: listLink('years', y.year) })), v => plural(v, 'policy', 'policies'))}
+    ${bars('Where your policies stand', `All ${data.policies.length} policies saved here. A policy with an SB claim keeps running, so it is counted twice.`, r.states.map(([label, n]) => [label, n, listLink('states', label)]))}
+    ${bars('How premiums are paid', 'Policies in force.', r.modes.map(([mode, n]) => [capital(mode), n, listLink('modes', mode)]))}
+    ${bars('Plans you sell most', 'Policies in force, by plan number.', plans.map(([label, n]) => [label, n, listLink('plans', label)]))}
+    ${bars('Top clients', 'Premium a year on policies in force.', r.topClients.map(([id, v]) => [client(id)?.name ?? 'Unknown', v, `#client/${esc(id)}`]), money)}
     <p class="fine">Worked out from the policies saved here, not from LIC's records. Single premiums count once in new business. Policies retained is in force against lapsed and paid up.</p>`;
 }
 
@@ -350,13 +382,13 @@ function settingsScreen() {
 }
 
 function render() {
-  const [view, id] = location.hash.slice(1).split('/');
-  const screen = { clients: clientsScreen, client: clientScreen, reports: reportsScreen, settings: settingsScreen, lapsed: lapsedScreen, paidup: paidupScreen, inforce: inforceScreen, maturing: maturingScreen }[view] ?? dueScreen;
-  app.innerHTML = screen(id);
+  const [view, id, item] = location.hash.slice(1).split('/');
+  const screen = { clients: clientsScreen, client: clientScreen, reports: reportsScreen, settings: settingsScreen, lapsed: lapsedScreen, paidup: paidupScreen, inforce: inforceScreen, maturing: maturingScreen, list: listScreen }[view] ?? dueScreen;
+  app.innerHTML = screen(id, item);
   const name = profile().name || 'Set up profile';
   document.querySelector('#who').innerHTML = `<span class="avatar small" aria-hidden="true">${esc(profile().name ? initials(name) : '+')}</span><span>${esc(name)}</span>`;
   document.querySelector('#gear').toggleAttribute('aria-current', view === 'settings');
-  const current = view === 'client' ? 'clients' : ['clients', 'reports', 'settings'].includes(view) ? view : 'due';
+  const current = view === 'client' ? 'clients' : view === 'list' ? 'reports' : ['clients', 'reports', 'settings'].includes(view) ? view : 'due';
   for (const a of tabs.children) a.toggleAttribute('aria-current', a.hash === '#' + current);
 }
 
@@ -558,7 +590,7 @@ document.addEventListener('submit', async e => {
 // Chart readout: hover, keyboard focus or tap.
 for (const type of ['pointerover', 'focusin', 'click']) document.addEventListener(type, e => {
   const mark = e.target.closest?.('[data-tip]');
-  if (mark) mark.closest('.chart').querySelector('output').textContent = mark.dataset.tip;
+  if (mark) mark.closest('.chart').querySelector('output').innerHTML = readout(mark.dataset.tip, mark.dataset.href);
 });
 document.addEventListener('input', e => {
   if (e.target.id !== 'search') return;
