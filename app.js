@@ -64,7 +64,7 @@ function signInScreen() {
       <label>Password <input name="password" type="password" autocomplete="current-password" minlength="8" required></label>
       <button class="primary" value="in">Sign in</button>
       <button value="up">Create account</button>
-      <button type="button" class="link" data-act="forgot">Forgot password?</button>
+      <p class="fine">Forgot your password? Contact the person who gave you this app.</p>
     </form>`);
   app.querySelector('#auth').onsubmit = async e => {
     e.preventDefault();
