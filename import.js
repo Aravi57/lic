@@ -1,5 +1,5 @@
 // Reads a "Policy Register" PDF into clients and policies. The file never leaves the device.
-import { addMonths, dueStatus, endsPolicy } from './logic.js';
+import { addMonths, dueStatus, endsPolicy, withCommission } from './logic.js';
 
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/';
 
@@ -138,7 +138,7 @@ export function planImport(rows, current, newId = () => crypto.randomUUID()) {
 }
 
 // ---------- other reports: claims and lapsed lists ----------
-export const REPORTS = { register: 'Policy Register', maturity: 'Maturity claim report', sb: 'SB claim report', surrender: 'Surrender report', death: 'Death claim report', lapsed: 'Lapsed report' };
+export const REPORTS = { commission: 'Commission statement', register: 'Policy Register', maturity: 'Maturity claim report', sb: 'SB claim report', surrender: 'Surrender report', death: 'Death claim report', lapsed: 'Lapsed report' };
 
 // The lines above the table on the first page: what the report says it is.
 export function readHeading(pages) {
@@ -160,6 +160,7 @@ export function readHeading(pages) {
 export function classify(heading) {
   const h = heading.toLowerCase();
   if (/policy\s*register/.test(h)) return 'register';
+  if (/commission/.test(h)) return 'commission';
   if (/laps/.test(h)) return 'lapsed';
   const types = [['surrender', /surrender/], ['death', /death/], ['maturity', /maturity/], ['sb', /survival\s*benefit|\bsb\b/]]
     .filter(([, pattern]) => pattern.test(h));
@@ -193,4 +194,53 @@ export function planStatus(type, numbers, current, today) {
     policies.push(next);
   }
   return { clients: [], policies, unknown, unchanged };
+}
+
+// ---------- monthly commission statement ----------
+const AMOUNT = /^-?[\d,]+\.\d{2}$/;
+const number = text => Number(text.replace(/,/g, ''));
+const paise = n => Math.round(n * 100) / 100;
+
+// "Batch : 2nd of 11/2026", in the same order as the heading form.
+function footerPeriod(text) {
+  const m = /batch\s*:\s*(\w+)\s*of\s*(\d{2})\/(\d{4})/i.exec(text);
+  return m && [m[0], m[2], m[3], m[1]];
+}
+
+export function parseCommission(pages) {
+  const text = pages.flat().map(i => i.str).join(' ');
+  const period = /(\d{2})\/(\d{4})\s*\(\s*(\w+)\s*batch/i.exec(text) ?? footerPeriod(text);
+  if (!period || Number(period[1]) < 1 || Number(period[1]) > 12) throw new Error('Not changed: the month and batch of this commission statement could not be read.');
+  const rows = new Map();
+  for (const items of pages) {
+    for (const anchor of items.filter(i => /^\d{9}$/.test(i.str))) {
+      // Premium and commission are the last two amounts on the policy's line.
+      const amounts = items.filter(i => Math.abs(i.y - anchor.y) < 3 && i.x > anchor.x && AMOUNT.test(i.str)).sort((a, b) => a.x - b.x).slice(-2);
+      if (amounts.length < 2) continue;
+      const row = rows.get(anchor.str) ?? { policy_no: anchor.str, premium: 0, commission: 0 };
+      row.premium = paise(row.premium + number(amounts[0].str));
+      row.commission = paise(row.commission + number(amounts[1].str));
+      rows.set(anchor.str, row);
+    }
+  }
+  if (!rows.size) throw new Error('No commission lines found. This needs the text PDF from LIC, not a scan or photo.');
+  const total = /Grand Total\s+Premium\s*:\s*(-?[\d,]+\.\d{2})\s+Commission\s*:\s*(-?[\d,]+\.\d{2})/i.exec(text);
+  const list = [...rows.values()];
+  const read = paise(list.reduce((sum, r) => sum + r.commission, 0));
+  return { month: `${period[2]}-${period[1]}`, batch: period[3].toLowerCase(), rows: list, read, total: total ? number(total[2]) : null };
+}
+
+// Only policies already saved here get the commission; the rest are listed.
+export function planCommission({ month, batch, rows }, current) {
+  const saved = new Map(current.policies.map(p => [p.policy_no, p]));
+  const policies = [], unknown = [];
+  for (const row of rows) {
+    const p = saved.get(row.policy_no);
+    if (!p) { unknown.push(row); continue; }
+    const next = pick({ ...p, commissions: withCommission(p, month, row.commission, batch) }, POLICY);
+    next.closed = Boolean(next.closed);
+    next.claims ??= [];
+    policies.push(next);
+  }
+  return { clients: [], policies, unknown };
 }

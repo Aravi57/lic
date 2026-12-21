@@ -106,7 +106,24 @@ const { withCommission, commissionIn } = await import('./logic.js');
 const paid = { ...book[0], commissions: withCommission({ commissions: [{ month: '2026-03', amount: 40 }] }, '2026-12', 100) };
 assert.equal(commissionIn(paid, '2026-12'), 100);
 assert.equal(withCommission(paid, '2026-12', 120).length, 2);
+const two = { commissions: withCommission({ commissions: withCommission(paid, '2026-12', 30, '1st') }, '2026-12', 20.5, '2nd') };
+assert.equal(commissionIn(two, '2026-12'), 50.5); // both batches count, the typed 100 is replaced
+assert.equal(commissionIn({ commissions: withCommission(two, '2026-12', 20.5, '2nd') }, '2026-12'), 50.5);
 assert.equal(withCommission(paid, '2026-12', 0).length, 1);
 const earned = report([paid], '2026-12-21');
 assert.deepEqual([earned.commission.year, earned.commission.months.at(-1).amount, earned.lists['commission/2026-12'].length], [100, 100, 1]);
+// The monthly commission statement, with made-up figures.
+{
+const { parseCommission, planCommission } = await import('./import.js');
+const stmtCell = (str, x, y) => ({ str, x, y });
+const line = (no, premium, commission, y) => [stmtCell(no, 310, y), stmtCell('834-13', 375, y), stmtCell('11/11/2026', 440, y), stmtCell(premium, 750, y), stmtCell(commission, 870, y)];
+const statementPages = [[stmtCell('Summary of Premium and Commission of 11/2026(2nd batch)', 460, 900),
+  ...line('123456789', '5000.00', '250.00', 500), ...line('123456789', '1000.00', '50.50', 480), ...line('111111111', '200.00', '10.00', 460),
+  stmtCell('Grand Total', 60, 400), stmtCell('Premium : 6,200.00', 500, 400), stmtCell('Commission : 310.50', 750, 400)]];
+assert.equal(classify('Agency Commission - Summary'), 'commission');
+const statement = parseCommission(statementPages);
+assert.deepEqual([statement.month, statement.batch, statement.read, statement.total], ['2026-11', '2nd', 310.5, 310.5]);
+const credited = planCommission(statement, one);
+assert.deepEqual([credited.policies[0].commissions, credited.unknown.map(r => r.policy_no)], [[{ month: '2026-11', batch: '2nd', amount: 300.5 }], ['111111111']]);
+}
 console.log('all checks passed');

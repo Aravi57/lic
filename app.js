@@ -1,6 +1,6 @@
 import { cloudStore } from './store.js';
-import { readPdf, parseRegister, planImport, readHeading, classify, policyNumbers, planStatus, REPORTS } from './import.js';
-import { iso, daysBetween, dueStatus, inForce, report, premiumsDone, CLAIMS, endsPolicy, withCommission, commissionIn, nextDueAfterPayment, daysToAnniversary, waNumber, makeBackup, planRestore, MONTHS } from './logic.js';
+import { readPdf, parseRegister, planImport, readHeading, classify, policyNumbers, planStatus, parseCommission, planCommission, REPORTS } from './import.js';
+import { iso, daysBetween, dueStatus, inForce, report, premiumsDone, CLAIMS, endsPolicy, withCommission, commissionIn, commissionMonths, nextDueAfterPayment, daysToAnniversary, waNumber, makeBackup, planRestore, MONTHS } from './logic.js';
 
 const app = document.querySelector('#app');
 const bar = document.querySelector('#bar');
@@ -380,7 +380,7 @@ function settingsScreen() {
     </form>
     <h2>Your data</h2>
     <div class="panel list">
-      ${action('import', 'Import from PDF', 'Policy Register, claim and lapsed reports. You can pick several')}
+      ${action('import', 'Import from PDF', 'Policy Register, commission, claim and lapsed reports. You can pick several')}
       ${action('backup', 'Download backup', `${plural(data.clients.length, 'client')} and ${plural(data.policies.length, 'policy', 'policies')}`)}
       ${action('restore', 'Restore backup', 'Adds and replaces records. Nothing is deleted')}
     </div>
@@ -468,7 +468,7 @@ function policyForm(clientId, p = {}) {
 
 // ---------- commission ----------
 function commissionLines(p) {
-  const list = p.commissions ?? [];
+  const list = commissionMonths(p);
   if (!list.length) return '';
   const total = list.reduce((sum, c) => sum + Number(c.amount), 0);
   return `<details class="numbers commission"><summary>Commission received ${money(total)}</summary><table><tbody>${[...list].reverse()
@@ -566,7 +566,6 @@ async function importPdfs(files) {
         const pages = await readPdf(file);
         const heading = readHeading(pages);
         const type = classify(heading);
-        if (/commission/i.test(heading)) throw new Error('Not changed: commission statements cannot be read yet.');
         // Anything naming no report type may still be a register; parseRegister refuses it otherwise.
         if (!type && /surrender|death|matur|claim|survival|laps/i.test(heading)) {
           throw new Error(`Not changed: "${heading.slice(0, 90)}" does not clearly say which claim or lapsed report this is.`);
@@ -580,7 +579,12 @@ async function importPdfs(files) {
     if (reports.length && data.clients.length) downloadBackup();
     for (const { file, pages, type } of reports) {
       try {
-        if (type === 'register') {
+        if (type === 'commission') {
+          const statement = parseCommission(pages);
+          const plan = planCommission(statement, data);
+          await store.restore(plan);
+          results.push({ name: file.name, type, statement, plan });
+        } else if (type === 'register') {
           const register = parseRegister(pages);
           const plan = planImport(register.rows, data);
           await store.restore(plan);
@@ -602,9 +606,17 @@ async function importPdfs(files) {
 
 function showImportResult(results) {
   const list = items => `<ul>${items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
-  const section = ({ name, type, register, plan, error }) => {
+  const section = ({ name, type, register, statement, plan, error }) => {
     if (error) return `<p><b>${esc(name)}</b><br>${esc(error)}</p>`;
     const title = `<p><b>${esc(name)}</b><br>Read as: ${REPORTS[type]}</p>`;
+    if (type === 'commission') {
+      const missing = plan.unknown.reduce((sum, r) => sum + r.commission, 0);
+      return title + `<p>${monthName(statement.month, { month: 'long', year: 'numeric' })}, ${esc(statement.batch)} batch: commission recorded on ${plural(plan.policies.length, 'policy', 'policies')}.</p>
+        <p>${statement.total === null ? `Commission read: ${money(statement.read)}.`
+          : statement.read === statement.total ? `Commission read adds up to the PDF's total, ${money(statement.read)}.`
+          : `Check the data: commission read totals ${money(statement.read)}, but the PDF says ${money(statement.total)}.`}</p>
+        ${plan.unknown.length ? `<p>${money(missing)} is not recorded, for ${plural(plan.unknown.length, 'policy', 'policies')} not in this app:</p>${list(plan.unknown.map(r => `${r.policy_no}: ${money(r.commission)}`))}` : ''}`;
+    }
     if (type !== 'register') {
       return title + `<p>${plural(plan.policies.length, 'policy', 'policies')} updated, ${plan.unchanged.length} left as they were.</p>
         ${plan.unknown.length ? `<p>${plan.unknown.length} not in this app. Import a Policy Register that has them:</p>${list(plan.unknown)}` : ''}`;

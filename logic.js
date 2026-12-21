@@ -92,13 +92,18 @@ function tally(rows, key, value = () => 1) {
 }
 
 // ---------- commission ----------
-// One entry a month: saving a month again replaces it, and 0 removes it.
-export function withCommission(p, month, amount) {
-  const others = (p.commissions ?? []).filter(c => c.month !== month);
-  return (amount > 0 ? [...others, { month, amount }] : others).sort((a, b) => a.month.localeCompare(b.month));
+// LIC pays in batches, so a month can have several entries. A statement replaces its own batch and
+// any amount typed in by hand for that month. Typing a month in replaces all of it; 0 removes it.
+export function withCommission(p, month, amount, batch) {
+  const others = (p.commissions ?? []).filter(c => c.month !== month || (batch && c.batch && c.batch !== batch));
+  const entry = batch ? { month, batch, amount } : { month, amount };
+  return (amount ? [...others, entry] : others)
+    .sort((a, b) => a.month.localeCompare(b.month) || String(a.batch ?? '').localeCompare(String(b.batch ?? '')));
 }
 
-export const commissionIn = (p, month) => (p.commissions ?? []).find(c => c.month === month)?.amount ?? 0;
+const paise = n => Math.round(n * 100) / 100;
+export const commissionIn = (p, month) => paise((p.commissions ?? []).filter(c => c.month === month).reduce((sum, c) => sum + Number(c.amount), 0));
+export const commissionMonths = p => [...new Set((p.commissions ?? []).map(c => c.month))].map(month => ({ month, amount: commissionIn(p, month) }));
 
 // The last 12 months, this one last, and the total for this financial year.
 function commissionSummary(policies, today, add) {
@@ -106,14 +111,15 @@ function commissionSummary(policies, today, add) {
   const months = Array.from({ length: 12 }, (_, i) => ({ month: addMonths(start, i - 11).slice(0, 7), amount: 0, count: 0 }));
   let year = 0, any = false;
   for (const p of policies) {
-    for (const { month, amount } of p.commissions ?? []) {
+    for (const { month, amount } of commissionMonths(p)) {
       any = true;
       if (financialYear(month + '-01') === financialYear(today)) year += Number(amount);
       const slot = months.find(m => m.month === month);
       if (slot) { slot.amount += Number(amount); slot.count++; add(`commission/${month}`, p); }
     }
   }
-  return { months, year, any };
+  for (const m of months) m.amount = paise(m.amount);
+  return { months, year: paise(year), any };
 }
 
 // LIC writes a plan as table/term/paying-term; group by the table number.
