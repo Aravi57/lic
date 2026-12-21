@@ -139,7 +139,8 @@ function dueScreen() {
       <span>from ${plural(soon.length, 'premium')}, overdue or due in 30 days</span>
     </section>
     <div class="stats">${stat('overdue', 'In grace')}${stat('week', 'Next 7 days')}
-      <a class="stat lapsed" href="#lapsed"><strong>${lists.lapsed.length}</strong>Lapsed ›</a></div>
+      <a class="stat lapsed" href="#lapsed"><strong>${lists.lapsed.length}</strong>Lapsed ›</a>
+      <a class="stat maturing" href="#maturing"><strong>${maturingWithin(7).length}</strong>Maturing in 7 days ›</a></div>
     ${data.clients.length ? '' : '<div class="panel center"><p>No clients yet.</p><a class="btn primary" href="#settings">Import your policy register</a></div>'}
     ${group('overdue', 'Overdue, in grace period')}${group('week', 'Next 7 days')}${group('month', 'Next 30 days')}
     ${data.clients.length && !soon.length ? '<p class="empty">Nothing due in the next 30 days.</p>' : ''}
@@ -209,19 +210,40 @@ function clientScreen(id) {
     </article>`; }).join('') || '<p class="empty">No policies yet.</p>'}`;
 }
 
+// Open policies reaching maturity from today, soonest first.
+const maturingWithin = days => data.policies.filter(p => !p.closed && p.maturity_date)
+  .map(p => ({ p, c: client(p.client_id), days: daysBetween(today(), p.maturity_date) }))
+  .filter(x => x.days >= 0 && x.days <= days).sort((a, b) => a.days - b.days);
+
+function maturityCard({ p, c, days }) {
+  const lapsed = dueStatus(p, today()) === 'lapsed';
+  const message = `Dear ${c.name}, your policy ${p.policy_no} matures on ${date(p.maturity_date)}. Let us get the documents ready.`;
+  return `<article class="card ${lapsed ? 'lapsed' : 'matured'}">
+    <div class="split">${who(c, esc(p.policy_no))}<strong class="amount">${p.sum_assured ? `${money(p.sum_assured)}<small>sum assured</small>` : ''}</strong></div>
+    <p class="meta"><span class="badge">${days === 0 ? 'Today' : `In ${plural(days, 'day')}`}</span> Matures ${date(p.maturity_date)}${lapsed ? ' · lapsed, check before calling' : ''}</p>
+    <footer>${contact(c, message)}</footer>
+  </article>`;
+}
+
+function maturingScreen() {
+  const list = maturingWithin(90);
+  return `<a class="back" href="#due">← Due</a>
+    <h1>Maturing soon <span class="muted">${list.length}</span></h1>
+    <p class="muted">Policies maturing in the next 3 months.</p>
+    ${list.map(maturityCard).join('') || '<p class="empty">No policies mature in the next 3 months.</p>'}`;
+}
+
 function datesScreen() {
   const birthdays = data.clients.filter(c => c.dob)
     .map(c => ({ c, days: daysToAnniversary(c.dob, today()) }))
     .filter(x => x.days <= 30).sort((a, b) => a.days - b.days);
-  const maturing = data.policies.filter(p => !p.closed && p.maturity_date)
-    .map(p => ({ p, c: client(p.client_id), days: daysBetween(today(), p.maturity_date) }))
-    .filter(x => x.days >= 0 && x.days <= 90).sort((a, b) => a.days - b.days);
+  const maturing = maturingWithin(90);
   const card = (c, line, message) => `<article class="card">${who(c, line)}<footer>${contact(c, message)}</footer></article>`;
   return `<h1>Dates</h1>
     <h2>Birthdays, next 30 days</h2>
     ${birthdays.map(({ c, days }) => card(c, days === 0 ? 'Today' : `In ${plural(days, 'day')}`, `Dear ${c.name}, wishing you a very happy birthday!`)).join('') || '<p class="empty">None coming up. Birthdays appear once you add a date of birth to a client.</p>'}
     <h2>Maturities, next 90 days</h2>
-    ${maturing.map(({ p, c }) => card(c, `${esc(p.policy_no)} matures ${date(p.maturity_date)}`, `Dear ${c.name}, your policy ${p.policy_no} matures on ${date(p.maturity_date)}. Let us get the documents ready.`)).join('') || '<p class="empty">None coming up.</p>'}`;
+    ${maturing.map(maturityCard).join('') || '<p class="empty">None coming up.</p>'}`;
 }
 
 const field = (label, name, value, attrs = '') => `<label>${label}<input name="${name}" value="${esc(value)}" ${attrs}></label>`;
@@ -258,7 +280,7 @@ function settingsScreen() {
 
 function render() {
   const [view, id] = location.hash.slice(1).split('/');
-  const screen = { clients: clientsScreen, client: clientScreen, dates: datesScreen, settings: settingsScreen, lapsed: lapsedScreen }[view] ?? dueScreen;
+  const screen = { clients: clientsScreen, client: clientScreen, dates: datesScreen, settings: settingsScreen, lapsed: lapsedScreen, maturing: maturingScreen }[view] ?? dueScreen;
   app.innerHTML = screen(id);
   const name = profile().name || 'Set up profile';
   document.querySelector('#who').innerHTML = `<span class="avatar small" aria-hidden="true">${esc(profile().name ? initials(name) : '+')}</span><span>${esc(name)}</span>`;

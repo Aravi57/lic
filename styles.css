@@ -60,10 +60,13 @@ small { display: block; color: var(--muted); font-size: .82rem; }
 .hero { background: linear-gradient(150deg, var(--brand-2), var(--brand)); color: #fff; border-radius: 18px; padding: 20px; }
 .hero span { display: block; font-size: .85rem; color: #d3e4dd; }
 .hero strong { display: block; font-size: 2.4rem; line-height: 1.15; letter-spacing: -.02em; font-variant-numeric: tabular-nums; margin: 4px 0; }
-.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 8px; }
 .stat { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; font-size: .8rem; color: var(--muted); }
 .stat strong { display: block; font-size: 1.5rem; color: var(--ink); font-variant-numeric: tabular-nums; }
-a.stat { text-decoration: none; border-color: #e8c4bd; }
+a.stat { text-decoration: none; }
+a.stat.lapsed { border-color: #e8c4bd; }
+a.stat.maturing { border-color: #c3d0ee; }
+.stat.maturing strong { color: #2a4a8f; }
 .matured .badge { background: #e6ecfa; color: #2a4a8f; }
 .stat.overdue strong, .stat.lapsed strong { color: var(--red); }
 .stat.week strong { color: var(--amber); }
