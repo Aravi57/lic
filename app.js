@@ -364,12 +364,6 @@ function settingsScreen() {
       <p class="fine">Your name and mobile number are added to the end of WhatsApp messages.</p>
       <button class="primary">Save profile</button>
     </form>
-    <h2>LIC agent portal</h2>
-    <div class="panel list">
-      <a class="item" href="https://ebiz.licindia.in/AgentPortal/#Login" target="_blank" rel="noopener noreferrer"><b>Open LIC agent portal ↗</b><small>Sign in on LIC's own page with your agent login</small></a>
-      ${action('import', 'Import the downloaded report', 'Choose the Policy Register PDF you saved from the portal')}
-    </div>
-    <p class="fine">Renewal Book never asks for or stores your LIC password. Your browser can save it for you.</p>
     <h2>Your data</h2>
     <div class="panel list">
       ${action('import', 'Import from PDF', 'Add or update clients from a Policy Register')}
