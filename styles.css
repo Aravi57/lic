@@ -51,7 +51,7 @@ small { display: block; color: var(--muted); font-size: .82rem; }
 .amount { flex: none; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
 .meta { font-size: .85rem; color: var(--muted); margin: 10px 0 0; }
 .badge { display: inline-block; padding: 2px 10px; margin-right: 4px; border-radius: 99px; background: var(--tint); color: var(--brand); font-size: .78rem; font-weight: 650; }
-.overdue .badge, .lapsed .badge { background: var(--red-tint); color: var(--red); }
+.overdue .badge, .late .badge, .lapsed .badge { background: var(--red-tint); color: var(--red); }
 .week .badge { background: var(--amber-tint); color: var(--amber); }
 .card footer, .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .actions:empty { display: none; }
@@ -63,6 +63,8 @@ small { display: block; color: var(--muted); font-size: .82rem; }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
 .stat { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; font-size: .8rem; color: var(--muted); }
 .stat strong { display: block; font-size: 1.5rem; color: var(--ink); font-variant-numeric: tabular-nums; }
+a.stat { text-decoration: none; border-color: #e8c4bd; }
+.matured .badge { background: #e6ecfa; color: #2a4a8f; }
 .stat.overdue strong, .stat.lapsed strong { color: var(--red); }
 .stat.week strong { color: var(--amber); }
 .notice { display: block; background: var(--amber-tint); color: var(--amber); border-radius: 12px; padding: 12px 16px; margin-bottom: 12px; text-decoration: none; font-size: .9rem; }

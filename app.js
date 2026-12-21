@@ -1,6 +1,6 @@
 import { cloudStore } from './store.js';
 import { readPdf, parseRegister, planImport } from './import.js';
-import { iso, daysBetween, dueStatus, nextDueAfterPayment, daysToAnniversary, waNumber, makeBackup, planRestore, MONTHS } from './logic.js';
+import { iso, daysBetween, dueStatus, revivable, nextDueAfterPayment, daysToAnniversary, waNumber, makeBackup, planRestore, MONTHS } from './logic.js';
 
 const app = document.querySelector('#app');
 const bar = document.querySelector('#bar');
@@ -111,11 +111,14 @@ const who = (c, line) => `<a class="person" href="#client/${esc(c.id)}">
 function dueCard(p) {
   const c = client(p.client_id);
   const n = daysBetween(today(), p.next_due);
-  const when = n < 0 ? `${plural(-n, 'day')} late` : n === 0 ? 'Due today' : `In ${plural(n, 'day')}`;
-  const message = `Dear ${c.name}, the premium of ${money(p.premium)} for policy ${p.policy_no} ${n < 0 ? 'was' : 'is'} due on ${date(p.next_due)}. Please arrange the payment. Thank you.`;
-  return `<article class="card ${dueStatus(p, today())}">
+  const status = dueStatus(p, today());
+  const when = status === 'lapsed' ? 'Lapsed' : n < 0 ? `${plural(-n, 'day')} late` : n === 0 ? 'Due today' : `In ${plural(n, 'day')}`;
+  const message = status === 'lapsed'
+    ? `Dear ${c.name}, your policy ${p.policy_no} has lapsed, with premiums unpaid since ${date(p.next_due)}. Please contact me about reviving it.`
+    : `Dear ${c.name}, the premium of ${money(p.premium)} for policy ${p.policy_no} ${n < 0 ? 'was' : 'is'} due on ${date(p.next_due)}. Please arrange the payment. Thank you.`;
+  return `<article class="card ${status}">
     <div class="split">${who(c, `${esc(p.policy_no)} · ${esc(p.mode)}`)}<strong class="amount">${money(p.premium)}</strong></div>
-    <p class="meta"><span class="badge">${when}</span> ${date(p.next_due)}${p.plan ? ` · plan ${esc(p.plan)}` : ''}</p>
+    <p class="meta"><span class="badge">${when}</span> ${status === 'lapsed' ? `Unpaid since ${date(p.next_due)}${revivable(p, today()) ? '' : ' · revival period over'}` : date(p.next_due)}${p.plan ? ` · plan ${esc(p.plan)}` : ''}</p>
     <footer>${contact(c, message)}<button class="soft" data-act="paid" data-id="${esc(p.id)}">Mark paid</button></footer>
   </article>`;
 }
@@ -123,7 +126,7 @@ function dueCard(p) {
 function dueScreen() {
   const sorted = [...data.policies].sort((a, b) => String(a.next_due).localeCompare(String(b.next_due)));
   const byStatus = key => sorted.filter(p => dueStatus(p, today()) === key);
-  const lists = Object.fromEntries(['overdue', 'week', 'month', 'lapsed', 'old'].map(k => [k, byStatus(k)]));
+  const lists = Object.fromEntries(['overdue', 'week', 'month', 'late', 'lapsed'].map(k => [k, byStatus(k)]));
   const soon = [...lists.overdue, ...lists.week, ...lists.month];
   const first = profile().name?.split(' ')[0];
   const stat = (key, label) => `<div class="stat ${key}"><strong>${lists[key].length}</strong>${label}</div>`;
@@ -135,12 +138,30 @@ function dueScreen() {
       <strong>${money(soon.reduce((s, p) => s + Number(p.premium), 0))}</strong>
       <span>from ${plural(soon.length, 'premium')}, overdue or due in 30 days</span>
     </section>
-    <div class="stats">${stat('overdue', 'In grace')}${stat('week', 'Next 7 days')}${stat('lapsed', 'Past grace')}</div>
+    <div class="stats">${stat('overdue', 'In grace')}${stat('week', 'Next 7 days')}
+      <a class="stat lapsed" href="#lapsed"><strong>${lists.lapsed.length}</strong>Lapsed ›</a></div>
     ${data.clients.length ? '' : '<div class="panel center"><p>No clients yet.</p><a class="btn primary" href="#settings">Import your policy register</a></div>'}
     ${group('overdue', 'Overdue, in grace period')}${group('week', 'Next 7 days')}${group('month', 'Next 30 days')}
     ${data.clients.length && !soon.length ? '<p class="empty">Nothing due in the next 30 days.</p>' : ''}
-    ${lists.lapsed.length ? `<details><summary>Past grace period: check for lapse (${lists.lapsed.length})</summary>${lists.lapsed.map(dueCard).join('')}</details>` : ''}
-    ${lists.old.length ? `<p class="fine">${lists.old.length} policies unpaid for more than 5 years are not listed here. You can see them under each client.</p>` : ''}`;
+    ${group('late', 'Grace period over, not yet lapsed')}`;
+}
+
+// Most recently lapsed first: those are the easiest to revive.
+function lapsedScreen() {
+  const list = data.policies.filter(p => dueStatus(p, today()) === 'lapsed').sort((a, b) => b.next_due.localeCompare(a.next_due));
+  const open = list.filter(p => revivable(p, today())).length;
+  return `<a class="back" href="#due">← Due</a>
+    <h1>Lapsed policies <span class="muted">${list.length}</span></h1>
+    <p class="muted">Premium unpaid for 6 months or more. ${open} can still be revived.</p>
+    ${list.map(dueCard).join('') || '<p class="empty">No lapsed policies.</p>'}`;
+}
+
+// Status line shown on a policy under its client.
+function policyState(p) {
+  const status = dueStatus(p, today());
+  if (status === 'matured') return { status, badge: 'Matured', note: `Matured on ${date(p.maturity_date)}. Check that the maturity claim has been settled.` };
+  if (status === 'lapsed') return { status, badge: 'Lapsed', note: `Premium unpaid since ${date(p.next_due)}. ${revivable(p, today()) ? 'It may still be revived.' : 'The 5-year revival period is over.'}` };
+  return { status: '', badge: p.closed ? 'Closed' : '', note: '' };
 }
 
 function clientRows() {
@@ -179,12 +200,13 @@ function clientScreen(id) {
       <div class="actions">${contact(c, `Dear ${c.name}, `)}</div>
     </section>
     <div class="split"><h2>Policies</h2><button class="primary" data-act="policy" data-client="${esc(id)}">Add policy</button></div>
-    ${policies.map(p => `<article class="card">
-      <div class="split"><b>${esc(p.policy_no)}${p.closed ? ' <span class="badge">Closed</span>' : ''}</b><strong class="amount">${money(p.premium)}</strong></div>
+    ${policies.map(p => { const state = policyState(p); return `<article class="card ${state.status}">
+      <div class="split"><b>${esc(p.policy_no)}${state.badge ? ` <span class="badge">${state.badge}</span>` : ''}</b><strong class="amount">${money(p.premium)}</strong></div>
+      ${state.note ? `<p class="meta">${state.note}</p>` : ''}
       <dl>${detail('Plan', esc(p.plan || '–'))}${detail('Paid', esc(p.mode))}${detail('Sum assured', p.sum_assured ? money(p.sum_assured) : '–')}
         ${detail('Started', date(p.start_date))}${detail('Next due', date(p.next_due))}${detail('Matures', date(p.maturity_date))}</dl>
       <footer><button data-act="policy" data-client="${esc(id)}" data-id="${esc(p.id)}">Edit</button></footer>
-    </article>`).join('') || '<p class="empty">No policies yet.</p>'}`;
+    </article>`; }).join('') || '<p class="empty">No policies yet.</p>'}`;
 }
 
 function datesScreen() {
@@ -236,7 +258,7 @@ function settingsScreen() {
 
 function render() {
   const [view, id] = location.hash.slice(1).split('/');
-  const screen = { clients: clientsScreen, client: clientScreen, dates: datesScreen, settings: settingsScreen }[view] ?? dueScreen;
+  const screen = { clients: clientsScreen, client: clientScreen, dates: datesScreen, settings: settingsScreen, lapsed: lapsedScreen }[view] ?? dueScreen;
   app.innerHTML = screen(id);
   const name = profile().name || 'Set up profile';
   document.querySelector('#who').innerHTML = `<span class="avatar small" aria-hidden="true">${esc(profile().name ? initials(name) : '+')}</span><span>${esc(name)}</span>`;

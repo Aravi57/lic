@@ -23,16 +23,30 @@ export function nextDueAfterPayment(p) {
 // Usual grace: 15 days for monthly, 30 days otherwise.
 export const graceDays = mode => (mode === 'monthly' ? 15 : 30);
 
+// Plan is table/term/paying-term: once every paying year is covered, nothing more is owed.
+export function premiumsDone(p) {
+  const parts = String(p.plan ?? '').split('/');
+  const years = parts.length === 3 ? Number(parts[2]) : 0;
+  return years > 0 && Boolean(p.next_due) && p.next_due >= addMonths(p.start_date, years * 12);
+}
+
 export function dueStatus(p, today) {
-  if (p.closed || !p.next_due) return null;
+  if (p.closed) return null;
+  // Matured, unless premiums stopped more than 6 months before the maturity date.
+  if (p.maturity_date && p.maturity_date <= today
+    && (!p.next_due || premiumsDone(p) || p.next_due > addMonths(p.maturity_date, -6))) return 'matured';
+  if (!p.next_due || premiumsDone(p)) return null;
+  if (p.next_due <= addMonths(today, -6)) return 'lapsed'; // unpaid for 6 months
   const days = daysBetween(today, p.next_due);
-  if (days < -1826) return 'old'; // past the 5-year revival period
-  if (days < -graceDays(p.mode)) return 'lapsed';
+  if (days < -graceDays(p.mode)) return 'late';
   if (days < 0) return 'overdue';
   if (days <= 7) return 'week';
   if (days <= 30) return 'month';
   return 'later';
 }
+
+// LIC allows a lapsed policy to be revived within 5 years of the first unpaid premium.
+export const revivable = (p, today) => p.next_due > addMonths(today, -60);
 
 // Days until the next anniversary of a date (birthday).
 export function daysToAnniversary(date, today) {

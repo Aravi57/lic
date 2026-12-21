@@ -8,7 +8,7 @@ assert.equal(nextDueAfterPayment({ mode: 'yearly', next_due: '2026-12-21', start
 assert.equal(nextDueAfterPayment({ mode: 'single', next_due: null, start_date: '2020-01-01' }), null);
 const s = (next_due, mode = 'yearly') => dueStatus({ next_due, mode }, '2026-12-21');
 assert.deepEqual([s('2026-12-21'), s('2026-12-28'), s('2026-12-29'), s('2027-01-20'), s('2027-01-21')], ['week', 'week', 'month', 'month', 'later']);
-assert.deepEqual([s('2026-11-21'), s('2026-11-20'), s('2026-12-05', 'monthly')], ['overdue', 'lapsed', 'lapsed']);
+assert.deepEqual([s('2026-11-21'), s('2026-11-20'), s('2026-12-05', 'monthly')], ['overdue', 'late', 'late']);
 assert.equal(daysToAnniversary('1980-12-25', '2026-12-21'), 4);
 assert.equal(daysToAnniversary('1980-01-01', '2026-12-21'), 11);
 assert.equal(waNumber('098400 12345'), '919840012345');
@@ -28,8 +28,13 @@ assert.equal(planRestore(file, empty).added, 0); // restoring twice adds nothing
 assert.throws(() => planRestore({ clients: [] }, saved), /not a backup/);
 assert.throws(() => planRestore({ ...file, clients: [] }, saved), /no client/);
 assert.throws(() => planRestore({ ...file, policies: [file.policies[0], file.policies[0]] }, saved), /twice/);
-assert.equal(s('2023-01-01'), 'lapsed');
-assert.equal(s('2020-01-01'), 'old');
+assert.deepEqual([s('2026-06-22'), s('2026-06-21'), s('2020-01-01')], ['late', 'lapsed', 'lapsed']);
+const st = o => dueStatus({ mode: 'yearly', start_date: '2000-03-28', ...o }, '2026-12-21');
+assert.equal(st({ maturity_date: '2021-03-28', next_due: null }), 'matured');
+assert.equal(st({ maturity_date: '2021-03-28', next_due: '2021-03-28' }), 'matured'); // paid to the end
+assert.equal(st({ maturity_date: '2021-03-28', next_due: '2008-03-28' }), 'lapsed'); // stopped paying long before
+assert.equal(st({ plan: '936/40/15', maturity_date: '2040-03-28', next_due: '2015-03-28' }), null); // all 15 years paid
+assert.equal(st({ plan: '936/40/15', maturity_date: '2040-03-28', next_due: '2014-03-28' }), 'lapsed');
 
 // An invented page laid out like the register; the second row wraps its name and premium.
 const at = (str, x, y) => ({ str, x, y });
