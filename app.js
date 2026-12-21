@@ -1,6 +1,6 @@
 import { cloudStore } from './store.js';
 import { readPdf, parseRegister, planImport } from './import.js';
-import { iso, daysBetween, dueStatus, CLAIMS, endsPolicy, nextDueAfterPayment, daysToAnniversary, waNumber, makeBackup, planRestore, MONTHS } from './logic.js';
+import { iso, daysBetween, dueStatus, inForce, premiumsDone, CLAIMS, endsPolicy, nextDueAfterPayment, daysToAnniversary, waNumber, makeBackup, planRestore, MONTHS } from './logic.js';
 
 const app = document.querySelector('#app');
 const bar = document.querySelector('#bar');
@@ -135,7 +135,8 @@ function dueScreen() {
   const group = (key, title) => lists[key].length ? `<h2>${title}</h2>${lists[key].map(dueCard).join('')}` : '';
   return `<h1>${first ? `Hello, ${esc(first)}` : 'Premiums due'}</h1>
     ${first ? '' : '<a class="notice" href="#settings">Add your name in Settings. It will sign your WhatsApp messages.</a>'}
-    <div class="stats"><a class="stat lapsed" href="#lapsed"><strong>${lists.lapsed.length}</strong>Lapsed ›</a>
+    <div class="stats"><a class="stat inforce" href="#inforce"><strong>${data.policies.filter(p => inForce(p, today())).length}</strong>In force ›</a>
+      <a class="stat lapsed" href="#lapsed"><strong>${lists.lapsed.length}</strong>Lapsed ›</a>
       <a class="stat paidup" href="#paidup"><strong>${lists.paidup.length}</strong>Paid up ›</a>
       <a class="stat maturing" href="#maturing"><strong>${maturingWithin(90).length}</strong>Maturing in 3 months ›</a></div>
     ${data.clients.length ? '' : '<div class="panel center"><p>No clients yet.</p><a class="btn primary" href="#settings">Import your policy register</a></div>'}
@@ -159,6 +160,19 @@ function paidupScreen() {
     <h1>Paid up policies <span class="muted">${list.length}</span></h1>
     <p class="muted">Premium unpaid for 5 years or more from the due date.</p>
     ${list.map(dueCard).join('') || '<p class="empty">No paid up policies.</p>'}`;
+}
+
+function inforceScreen() {
+  const list = data.policies.filter(p => inForce(p, today()))
+    .map(p => ({ p, c: client(p.client_id) })).sort((a, b) => a.c.name.localeCompare(b.c.name));
+  return `<a class="back" href="#due">← Due</a>
+    <h1>In force <span class="muted">${list.length}</span></h1>
+    <p class="muted">Policies that are not claimed, matured, lapsed or paid up.</p>
+    ${list.map(({ p, c }) => `<article class="card">
+      <div class="split">${who(c, `${esc(p.policy_no)} · ${esc(p.mode)}`)}<strong class="amount">${money(p.premium)}</strong></div>
+      <p class="meta">${p.next_due && !premiumsDone(p) ? `Next due ${date(p.next_due)}` : 'No premium due'}${p.plan ? ` · plan ${esc(p.plan)}` : ''}</p>
+      <footer>${contact(c, `Dear ${c.name}, `)}</footer>
+    </article>`).join('') || '<p class="empty">No policies in force.</p>'}`;
 }
 
 // Status line shown on a policy under its client.
@@ -287,7 +301,7 @@ function settingsScreen() {
 
 function render() {
   const [view, id] = location.hash.slice(1).split('/');
-  const screen = { clients: clientsScreen, client: clientScreen, dates: datesScreen, settings: settingsScreen, lapsed: lapsedScreen, paidup: paidupScreen, maturing: maturingScreen }[view] ?? dueScreen;
+  const screen = { clients: clientsScreen, client: clientScreen, dates: datesScreen, settings: settingsScreen, lapsed: lapsedScreen, paidup: paidupScreen, inforce: inforceScreen, maturing: maturingScreen }[view] ?? dueScreen;
   app.innerHTML = screen(id);
   const name = profile().name || 'Set up profile';
   document.querySelector('#who').innerHTML = `<span class="avatar small" aria-hidden="true">${esc(profile().name ? initials(name) : '+')}</span><span>${esc(name)}</span>`;

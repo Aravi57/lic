@@ -46,6 +46,10 @@ export function dueStatus(p, today) {
   return 'later';
 }
 
+// In force: not closed or claimed, not matured, lapsed or paid up. An SB payout leaves it running.
+export const inForce = (p, today) => !p.closed && !(p.claims ?? []).some(c => endsPolicy(c.type))
+  && !['matured', 'lapsed', 'paidup'].includes(dueStatus(p, today));
+
 export const CLAIMS = { maturity: 'Maturity claim', sb: 'SB claim', surrender: 'Surrender', death: 'Death claim' };
 // An SB (survival benefit) payout leaves the policy running; the others end it.
 export const endsPolicy = type => type !== 'sb';

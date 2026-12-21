@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { addMonths, nextDueAfterPayment, dueStatus, daysToAnniversary, waNumber, makeBackup, planRestore } from './logic.js';
+import { addMonths, nextDueAfterPayment, dueStatus, inForce, daysToAnniversary, waNumber, makeBackup, planRestore } from './logic.js';
 import { parseRegister, planImport } from './import.js';
 
 assert.equal(addMonths('2026-01-31', 1), '2026-02-28');
@@ -65,4 +65,7 @@ const again = planImport(register.rows, stored);
 assert.deepEqual([again.added.clients, again.added.policies, again.updated, again.clients.length], [0, 0, 3, 0]);
 assert.equal(again.policies.find(p => p.policy_no === '111111111').next_due, '2027-09-28');
 assert.throws(() => parseRegister([[at('hello', 100, 100)]]), /No policies found/);
+const live = o => inForce({ mode: 'yearly', start_date: '2000-03-28', next_due: '2027-03-28', ...o }, '2026-12-21');
+assert.deepEqual([live({}), live({ claims: [{ type: 'sb' }] }), live({ next_due: '2026-11-01' })], [true, true, true]);
+assert.deepEqual([live({ claims: [{ type: 'death' }] }), live({ closed: true }), live({ next_due: '2026-01-01' }), live({ next_due: '2010-01-01' }), live({ maturity_date: '2020-03-28', next_due: null })], [false, false, false, false, false]);
 console.log('all checks passed');
