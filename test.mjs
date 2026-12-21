@@ -86,4 +86,20 @@ assert.deepEqual(r.years.slice(0, 2).map(y => [y.year, y.policies, y.premium]), 
 for (const [label, n] of withClaims.states) assert.equal(withClaims.lists[`states/${label}`]?.length ?? 0, n, label);
 for (const m of r.months) assert.equal(r.lists[`months/${m.month}`]?.length ?? 0, m.count);
 for (const y of r.years) assert.equal(r.lists[`years/${y.year}`]?.length ?? 0, y.policies);
+// Reports are told apart by their heading.
+const { readHeading, classify, policyNumbers, planStatus } = await import('./import.js');
+assert.deepEqual(['Policy Register', 'LIST OF LAPSED POLICIES', 'Surrender Claim Report', 'Death claims', 'Maturity Claim', 'SB Claim Paid', 'Survival Benefit claims'].map(classify),
+  ['register', 'lapsed', 'surrender', 'death', 'maturity', 'sb', 'sb']);
+assert.deepEqual(['Maturity Due List', 'Surrender Value Report', 'SB intimation', 'Claims', 'Maturity and death claims'].map(classify), [null, null, null, null, null]);
+const sheetPages = [[{ str: 'Surrender', x: 100, y: 800 }, { str: 'Report', x: 160, y: 800 }, { str: 'Policy No', x: 60, y: 770 }, { str: '123456789', x: 60, y: 750 }, { str: '9876543210', x: 300, y: 750 }]];
+assert.equal(readHeading(sheetPages), 'Surrender Report');
+assert.deepEqual(policyNumbers(sheetPages), ['123456789']);
+const one = { policies: [{ id: 'p', client_id: 'c', policy_no: '123456789', mode: 'yearly', premium: 1, start_date: '2020-01-01', next_due: '2027-01-01' }] };
+const surrendered = planStatus('surrender', ['123456789', '111111111'], one, '2026-12-21');
+assert.deepEqual([surrendered.policies[0].closed, surrendered.policies[0].claims, surrendered.unknown], [true, [{ type: 'surrender', date: '2026-12-21' }], ['111111111']]);
+assert.equal(planStatus('surrender', ['123456789'], { policies: surrendered.policies }, '2026-12-21').policies.length, 0);
+assert.equal(planStatus('sb', ['123456789'], one, '2026-12-21').policies[0].closed, false);
+const lapsed = planStatus('lapsed', ['123456789'], one, '2026-12-21').policies;
+assert.equal(dueStatus(lapsed[0], '2026-12-21'), 'lapsed');
+assert.equal(planStatus('lapsed', ['123456789'], { policies: lapsed }, '2026-12-21').policies.length, 0);
 console.log('all checks passed');

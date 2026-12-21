@@ -37,7 +37,7 @@ export function dueStatus(p, today) {
     && (!p.next_due || premiumsDone(p) || p.next_due > addMonths(p.maturity_date, -6))) return 'matured';
   if (!p.next_due || premiumsDone(p)) return null;
   if (p.next_due <= addMonths(today, -60)) return 'paidup'; // unpaid for 5 years
-  if (p.next_due <= addMonths(today, -6)) return 'lapsed'; // unpaid for 6 months
+  if (p.lapsed_on || p.next_due <= addMonths(today, -6)) return 'lapsed'; // reported by LIC, or unpaid for 6 months
   const days = daysBetween(today, p.next_due);
   if (days < -graceDays(p.mode)) return 'late';
   if (days < 0) return 'overdue';
@@ -154,7 +154,7 @@ export function waNumber(phone) {
 
 // ---------- backup and restore ----------
 const CLIENT_FIELDS = ['name', 'phone', 'dob', 'address', 'notes'];
-const POLICY_FIELDS = ['claims', 'policy_no', 'plan', 'sum_assured', 'premium', 'mode', 'start_date', 'maturity_date', 'next_due', 'closed'];
+const POLICY_FIELDS = ['claims', 'policy_no', 'plan', 'sum_assured', 'premium', 'mode', 'start_date', 'maturity_date', 'next_due', 'closed', 'lapsed_on'];
 const pick = (row, fields) => Object.fromEntries(fields.map(f => [f, row[f] ?? null]));
 
 export function makeBackup(data, now = new Date()) {
@@ -193,14 +193,15 @@ export function planRestore(backup, current) {
   });
   const policies = backup.policies.map(p => {
     if (!p || !text(p.policy_no) || !amount(p.premium) || !Object.hasOwn(MONTHS, p.mode) || !isDate(p.start_date)
-      || [p.next_due, p.maturity_date].some(d => d != null && !isDate(d))) fail('a policy has missing or wrong details.');
+      || [p.next_due, p.maturity_date, p.lapsed_on].some(d => d != null && !isDate(d))) fail('a policy has missing or wrong details.');
     if (!ids.has(p.client_id)) fail(`policy ${p.policy_no} has no client.`);
     if (numbers.has(p.policy_no)) fail(`policy ${p.policy_no} appears twice.`);
     numbers.add(p.policy_no);
     const match = current.policies.find(x => x.policy_no === p.policy_no);
     // A backup made before claims were recorded must not erase them.
     const claims = Array.isArray(p.claims) ? p.claims : match?.claims ?? [];
-    return { id: target(match), client_id: ids.get(p.client_id), ...pick(p, POLICY_FIELDS), claims, closed: Boolean(p.closed) };
+    const lapsed_on = p.lapsed_on === undefined ? match?.lapsed_on ?? null : p.lapsed_on;
+    return { id: target(match), client_id: ids.get(p.client_id), ...pick(p, POLICY_FIELDS), claims, lapsed_on, closed: Boolean(p.closed) };
   });
   return { clients, policies, added, updated };
 }

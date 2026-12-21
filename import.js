@@ -1,5 +1,5 @@
 // Reads a "Policy Register" PDF into clients and policies. The file never leaves the device.
-import { addMonths } from './logic.js';
+import { addMonths, dueStatus, endsPolicy } from './logic.js';
 
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/';
 
@@ -76,7 +76,7 @@ export function parseRegister(pages) {
 
 const nameKey = name => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const CLIENT = ['id', 'name', 'phone', 'dob', 'address', 'notes'];
-const POLICY = ['id', 'client_id', 'policy_no', 'plan', 'sum_assured', 'premium', 'mode', 'start_date', 'maturity_date', 'next_due', 'closed', 'claims'];
+const POLICY = ['id', 'client_id', 'policy_no', 'plan', 'sum_assured', 'premium', 'mode', 'start_date', 'maturity_date', 'next_due', 'closed', 'claims', 'lapsed_on'];
 const pick = (row, fields) => Object.fromEntries(fields.map(f => [f, row[f] ?? null]));
 
 // What to write so the saved data matches the register. Nothing is deleted, and details
@@ -124,6 +124,8 @@ export function planImport(rows, current, newId = () => crypto.randomUUID()) {
       const next_due = [old.next_due, details.next_due].filter(Boolean).sort().at(-1) ?? null;
       policies.push(pick({
         ...old, ...details, next_due: details.mode === 'single' ? null : next_due,
+        // A later premium date means the lapsed policy was revived.
+        lapsed_on: next_due > old.next_due ? null : old.lapsed_on,
         sum_assured: details.sum_assured ?? old.sum_assured, maturity_date: old.maturity_date || details.maturity_date,
       }, POLICY));
     } else {
@@ -133,4 +135,61 @@ export function planImport(rows, current, newId = () => crypto.randomUUID()) {
   }
   for (const p of policies) { p.closed = Boolean(p.closed); p.claims ??= []; }
   return { clients: [...writes.values()], policies, added, updated, duplicates };
+}
+
+// ---------- other reports: claims and lapsed lists ----------
+export const REPORTS = { register: 'Policy Register', maturity: 'Maturity claim report', sb: 'SB claim report', surrender: 'Surrender report', death: 'Death claim report', lapsed: 'Lapsed report' };
+
+// The lines above the table on the first page: what the report says it is.
+export function readHeading(pages) {
+  const lines = [];
+  for (const i of [...(pages[0] ?? [])].sort((a, b) => b.y - a.y || a.x - b.x)) {
+    const line = lines.at(-1);
+    if (line && line.y - i.y < 3) line.text += ' ' + i.str;
+    else lines.push({ y: i.y, text: i.str });
+  }
+  const heading = [];
+  for (const { text } of lines.slice(0, 8)) {
+    if (/\b\d{9}\b|policy\s*(no\b|number)/i.test(text)) break; // the table starts here
+    heading.push(text);
+  }
+  return heading.join(' | ');
+}
+
+// A key of REPORTS, or null when the heading does not say clearly enough.
+export function classify(heading) {
+  const h = heading.toLowerCase();
+  if (/policy\s*register/.test(h)) return 'register';
+  if (/laps/.test(h)) return 'lapsed';
+  const types = [['surrender', /surrender/], ['death', /death/], ['maturity', /maturity/], ['sb', /survival\s*benefit|\bsb\b/]]
+    .filter(([, pattern]) => pattern.test(h));
+  // A list of what is coming up, or of values, does not mean the claim was made.
+  const notDone = /\b(due|eligible|eligibility|intimation|quotation|value|forthcoming|expected|upcoming)\b/.test(h);
+  return types.length === 1 && !notDone ? types[0][0] : null;
+}
+
+export const policyNumbers = pages => [...new Set(pages.flat().flatMap(i => i.str.match(/(?<!\d)\d{9}(?!\d)/g) ?? []))];
+
+// What a claim or lapsed report changes. Only policies already saved here are touched.
+export function planStatus(type, numbers, current, today) {
+  const saved = new Map(current.policies.map(p => [p.policy_no, p]));
+  const policies = [], unknown = [], unchanged = [];
+  for (const number of numbers) {
+    const p = saved.get(number);
+    if (!p) { unknown.push(number); continue; }
+    const claims = p.claims ?? [];
+    const ended = claims.some(c => endsPolicy(c.type));
+    let change = null;
+    if (type === 'lapsed') {
+      if (!p.closed && !ended && !['lapsed', 'paidup', 'matured', null].includes(dueStatus(p, today))) change = { lapsed_on: today };
+    } else if (!claims.some(c => c.type === type) && !(ended && endsPolicy(type))) {
+      change = { claims: [...claims, { type, date: today }], closed: p.closed || endsPolicy(type), lapsed_on: null };
+    }
+    if (!change) { unchanged.push(number); continue; }
+    const next = pick({ ...p, ...change }, POLICY);
+    next.closed = Boolean(next.closed);
+    next.claims ??= [];
+    policies.push(next);
+  }
+  return { clients: [], policies, unknown, unchanged };
 }

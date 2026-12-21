@@ -1,5 +1,5 @@
 import { cloudStore } from './store.js';
-import { readPdf, parseRegister, planImport } from './import.js';
+import { readPdf, parseRegister, planImport, readHeading, classify, policyNumbers, planStatus, REPORTS } from './import.js';
 import { iso, daysBetween, dueStatus, inForce, report, premiumsDone, CLAIMS, endsPolicy, nextDueAfterPayment, daysToAnniversary, waNumber, makeBackup, planRestore, MONTHS } from './logic.js';
 
 const app = document.querySelector('#app');
@@ -117,11 +117,11 @@ function dueCard(p) {
   const message = status === 'paidup'
     ? `Dear ${c.name}, your policy ${p.policy_no} is paid up, with premiums unpaid since ${date(p.next_due)}. Please contact me about its value.`
     : status === 'lapsed'
-    ? `Dear ${c.name}, your policy ${p.policy_no} has lapsed, with premiums unpaid since ${date(p.next_due)}. Please contact me about reviving it.`
+    ? `Dear ${c.name}, your policy ${p.policy_no} has lapsed. Please contact me about reviving it.`
     : `Dear ${c.name}, the premium of ${money(p.premium)} for policy ${p.policy_no} ${n < 0 ? 'was' : 'is'} due on ${date(p.next_due)}. Please arrange the payment. Thank you.`;
   return `<article class="card ${status}">
     <div class="split">${who(c, `${esc(p.policy_no)} · ${esc(p.mode)}`)}<strong class="amount">${money(p.premium)}</strong></div>
-    <p class="meta"><span class="badge">${when}</span> ${stopped ? `Unpaid since ${date(p.next_due)}` : date(p.next_due)}${p.plan ? ` · plan ${esc(p.plan)}` : ''}</p>
+    <p class="meta"><span class="badge">${when}</span> ${stopped ? unpaid(p) : date(p.next_due)}${p.plan ? ` · plan ${esc(p.plan)}` : ''}</p>
     <footer>${contact(c, message)}${status === 'paidup' ? '' : `<button class="soft" data-act="paid" data-id="${esc(p.id)}">Mark paid</button>`}</footer>
   </article>`;
 }
@@ -148,7 +148,7 @@ function dueScreen() {
 
 // Most recently lapsed first: those are the easiest to revive.
 function lapsedScreen() {
-  const list = data.policies.filter(p => dueStatus(p, today()) === 'lapsed').sort((a, b) => b.next_due.localeCompare(a.next_due));
+  const list = data.policies.filter(p => dueStatus(p, today()) === 'lapsed').sort((a, b) => String(b.next_due).localeCompare(String(a.next_due)));
   return `<a class="back" href="#due">← Due</a>
     <h1>Lapsed policies <span class="muted">${list.length}</span></h1>
     <p class="muted">Premium unpaid for 6 months to 5 years. These can still be revived.</p>
@@ -156,12 +156,14 @@ function lapsedScreen() {
 }
 
 function paidupScreen() {
-  const list = data.policies.filter(p => dueStatus(p, today()) === 'paidup').sort((a, b) => b.next_due.localeCompare(a.next_due));
+  const list = data.policies.filter(p => dueStatus(p, today()) === 'paidup').sort((a, b) => String(b.next_due).localeCompare(String(a.next_due)));
   return `<a class="back" href="#due">← Due</a>
     <h1>Paid up policies <span class="muted">${list.length}</span></h1>
     <p class="muted">Premium unpaid for 5 years or more from the due date.</p>
     ${list.map(dueCard).join('') || '<p class="empty">No paid up policies.</p>'}`;
 }
+
+const unpaid = p => p.lapsed_on ? `Listed as lapsed on ${date(p.lapsed_on)}` : `Unpaid since ${date(p.next_due)}`;
 
 // A policy in a list: who, what, and where it stands.
 function listCard(p) {
@@ -169,7 +171,7 @@ function listCard(p) {
   const status = dueStatus(p, today());
   const note = p.claims?.length ? p.claims.map(x => CLAIMS[x.type]).join(', ')
     : status === 'matured' ? `Matured ${date(p.maturity_date)}`
-    : status === 'lapsed' || status === 'paidup' ? `Unpaid since ${date(p.next_due)}`
+    : status === 'lapsed' || status === 'paidup' ? unpaid(p)
     : p.next_due && !premiumsDone(p) ? `Next due ${date(p.next_due)}` : 'No premium due';
   return `<article class="card">
     <div class="split">${who(c, `${esc(p.policy_no)} · ${esc(p.mode)}`)}<strong class="amount">${money(p.premium)}</strong></div>
@@ -203,7 +205,7 @@ function listScreen(group, item = '') {
 function policyState(p) {
   const status = dueStatus(p, today());
   if (status === 'matured') return { status, badge: 'Matured', note: `Matured on ${date(p.maturity_date)}. Check that the maturity claim has been settled.` };
-  if (status === 'lapsed') return { status, badge: 'Lapsed', note: `Premium unpaid since ${date(p.next_due)}. It may still be revived.` };
+  if (status === 'lapsed') return { status, badge: 'Lapsed', note: `${unpaid(p)}. It may still be revived.` };
   if (status === 'paidup') return { status, badge: 'Paid up', note: `Premium unpaid since ${date(p.next_due)}, more than 5 years.` };
   return { status: '', badge: p.closed ? 'Closed' : '', note: '' };
 }
@@ -366,7 +368,7 @@ function settingsScreen() {
     </form>
     <h2>Your data</h2>
     <div class="panel list">
-      ${action('import', 'Import from PDF', 'Add or update clients from a Policy Register')}
+      ${action('import', 'Import from PDF', 'Policy Register, claim and lapsed reports. You can pick several')}
       ${action('backup', 'Download backup', `${plural(data.clients.length, 'client')} and ${plural(data.policies.length, 'policy', 'policies')}`)}
       ${action('restore', 'Restore backup', 'Adds and replaces records. Nothing is deleted')}
     </div>
@@ -378,7 +380,7 @@ function settingsScreen() {
     </form>
     <p class="fine">Your clients and policies are visible only to your account. Backup files are not password protected, so keep them private. Renewal Book is an independent tool, not made or endorsed by LIC of India.</p>
     <input id="file" type="file" accept=".json,application/json" hidden>
-    <input id="pdf" type="file" accept=".pdf,application/pdf" hidden>`;
+    <input id="pdf" type="file" accept=".pdf,application/pdf" multiple hidden>`;
 }
 
 function render() {
@@ -445,7 +447,11 @@ function policyForm(clientId, p = {}) {
     field('Next premium due', 'next_due', p.next_due, 'type="date"') +
     field('Maturity date', 'maturity_date', p.maturity_date, 'type="date"') +
     `<label class="check"><input type="checkbox" name="closed" ${p.closed ? 'checked' : ''}> Closed (matured, surrendered or claimed)</label>`,
-    p, v => ({ ...v, client_id: clientId, next_due: v.mode === 'single' ? null : v.next_due || (p.id ? null : v.start_date) }));
+    p, v => {
+      const next_due = v.mode === 'single' ? null : v.next_due || (p.id ? null : v.start_date);
+      // Changing the premium date by hand means the policy is no longer as LIC reported it.
+      return { ...v, client_id: clientId, next_due, ...(p.lapsed_on && next_due !== p.next_due ? { lapsed_on: null } : {}) };
+    });
 }
 
 // ---------- claims ----------
@@ -505,29 +511,70 @@ async function restoreBackup(file) {
 }
 
 // ---------- import from PDF ----------
-async function importPdf(file) {
+// Takes one or several reports. Each heading says what the file is.
+async function importPdfs(files) {
+  const results = [], reports = [];
   try {
-    toast('Reading the PDF…');
-    const register = parseRegister(await readPdf(file));
+    toast('Reading the reports…');
+    for (const file of files) {
+      try {
+        const pages = await readPdf(file);
+        const heading = readHeading(pages);
+        const type = classify(heading);
+        // Anything naming no report type may still be a register; parseRegister refuses it otherwise.
+        if (!type && /surrender|death|matur|claim|survival|laps/i.test(heading)) {
+          throw new Error(`Not changed: "${heading.slice(0, 90)}" does not clearly say which claim or lapsed report this is.`);
+        }
+        reports.push({ file, pages, type: type ?? 'register' });
+      } catch (err) { results.push({ name: file.name, error: explain(err) }); }
+    }
+    // Registers first, so the other reports find their policies.
+    reports.sort((a, b) => (b.type === 'register') - (a.type === 'register'));
     data = await store.load(); // match against what is saved right now
-    const plan = planImport(register.rows, data);
-    if (data.clients.length) downloadBackup();
-    try { await store.restore(plan); } finally { data = await store.load(); render(); }
-    showImportResult(register, plan);
+    if (reports.length && data.clients.length) downloadBackup();
+    for (const { file, pages, type } of reports) {
+      try {
+        if (type === 'register') {
+          const register = parseRegister(pages);
+          const plan = planImport(register.rows, data);
+          await store.restore(plan);
+          results.push({ name: file.name, type, register, plan });
+        } else {
+          const numbers = policyNumbers(pages);
+          if (!numbers.length) throw new Error('No policy numbers found. This needs a text PDF, not a scan or photo.');
+          const plan = planStatus(type, numbers, data, today());
+          await store.restore(plan);
+          results.push({ name: file.name, type, plan });
+        }
+      } catch (err) { results.push({ name: file.name, error: explain(err) }); }
+      data = await store.load();
+    }
+    render();
+    showImportResult(results);
   } catch (err) { toast(explain(err)); }
 }
 
-function showImportResult({ rows, skipped, totalPremium }, plan) {
-  const problems = [...skipped, ...plan.duplicates];
-  const read = rows.reduce((sum, r) => sum + r.premium, 0);
-  const check = totalPremium === null ? ''
-    : read === totalPremium ? `Premiums read add up to the PDF's total, ${money(read)}.`
-    : `Check the data: premiums read total ${money(read)}, but the PDF says ${money(totalPremium)}.`;
+function showImportResult(results) {
+  const list = items => `<ul>${items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+  const section = ({ name, type, register, plan, error }) => {
+    if (error) return `<p><b>${esc(name)}</b><br>${esc(error)}</p>`;
+    const title = `<p><b>${esc(name)}</b><br>Read as: ${REPORTS[type]}</p>`;
+    if (type !== 'register') {
+      return title + `<p>${plural(plan.policies.length, 'policy', 'policies')} updated, ${plan.unchanged.length} left as they were.</p>
+        ${plan.unknown.length ? `<p>${plan.unknown.length} not in this app. Import a Policy Register that has them:</p>${list(plan.unknown)}` : ''}`;
+    }
+    const { rows, skipped, totalPremium } = register;
+    const problems = [...skipped, ...plan.duplicates];
+    const read = rows.reduce((sum, r) => sum + r.premium, 0);
+    const check = totalPremium === null ? ''
+      : read === totalPremium ? `Premiums read add up to the PDF's total, ${money(read)}.`
+      : `Check the data: premiums read total ${money(read)}, but the PDF says ${money(totalPremium)}.`;
+    return title + `<p>${plan.added.clients} new clients, ${plan.added.policies} new policies, ${plan.updated} policies updated.</p>
+      <p>${check}</p>
+      ${problems.length ? `<p>${problems.length} rows skipped:</p>${list(problems)}` : '<p>No rows skipped.</p>'}`;
+  };
   document.querySelector('#toast').classList.remove('on');
-  sheet.innerHTML = `<h2>Import finished</h2>
-    <p>${plan.added.clients} new clients, ${plan.added.policies} new policies, ${plan.updated} policies updated.</p>
-    <p>${check}</p>
-    ${problems.length ? `<p>${problems.length} rows skipped:</p><ul>${problems.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : '<p>No rows skipped.</p>'}
+  sheet.innerHTML = `<h2>Import finished</h2>${results.map(section).join('')}
     <div class="actions"><button class="primary" data-act="close">Done</button></div>`;
   sheet.showModal();
 }
@@ -567,7 +614,7 @@ document.addEventListener('click', async e => {
       const after = next ? `Next due: ${date(next)}.` : 'No further premiums.';
       if (!confirm(`Premium of ${money(p.premium)} for ${p.policy_no} paid? ${after}`)) return;
       el.disabled = true;
-      await store.save('policies', { ...p, next_due: next });
+      await store.save('policies', { ...p, next_due: next, lapsed_on: null });
       data = await store.load();
       render();
       toast('Marked paid.');
@@ -598,9 +645,9 @@ document.addEventListener('input', e => {
   document.querySelector('#rows').innerHTML = clientRows();
 });
 document.addEventListener('change', e => {
-  const handler = { file: restoreBackup, pdf: importPdf }[e.target.id];
+  const handler = { file: restoreBackup, pdf: importPdfs }[e.target.id];
   if (!handler || !e.target.files[0]) return;
-  handler(e.target.files[0]);
+  handler(e.target.id === 'pdf' ? [...e.target.files] : e.target.files[0]); // a copy: clearing the input empties its list
   e.target.value = ''; // so the same file can be chosen again
 });
 addEventListener('hashchange', () => { if (user && !store.recovery) { render(); scrollTo(0, 0); } });

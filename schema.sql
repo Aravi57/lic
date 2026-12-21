@@ -46,3 +46,6 @@ grant select, insert, update, delete on public.la_clients, public.la_policies to
 
 -- Claims recorded on a policy: [{"type": "sb", "date": "2026-01-31"}]
 alter table public.la_policies add column claims jsonb not null default '[]'::jsonb check (jsonb_typeof(claims) = 'array');
+
+-- Set when a lapsed report from LIC lists the policy; cleared once a premium is paid.
+alter table public.la_policies add column lapsed_on date;
