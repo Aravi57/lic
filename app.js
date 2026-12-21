@@ -138,7 +138,8 @@ function dueScreen() {
     <div class="stats"><a class="stat inforce" href="#inforce"><strong>${data.policies.filter(p => inForce(p, today())).length}</strong>In force ›</a>
       <a class="stat lapsed" href="#lapsed"><strong>${lists.lapsed.length}</strong>Lapsed ›</a>
       <a class="stat paidup" href="#paidup"><strong>${lists.paidup.length}</strong>Paid up ›</a>
-      <a class="stat maturing" href="#maturing"><strong>${maturingWithin(90).length}</strong>Maturing in 3 months ›</a></div>
+      <a class="stat maturing" href="#maturing"><strong>${maturingWithin(90).length}</strong>Maturing in 3 months ›</a>
+      <a class="stat surrendered" href="#surrendered"><strong>${surrendered().length}</strong>Surrendered ›</a></div>
     ${birthdaySection()}
     ${data.clients.length ? '' : '<div class="panel center"><p>No clients yet.</p><a class="btn primary" href="#settings">Import your policy register</a></div>'}
     ${group('overdue', 'Overdue, in grace period')}${group('week', 'Next 7 days')}${group('month', 'Next 30 days')}
@@ -188,6 +189,16 @@ function inforceScreen() {
     <h1>In force <span class="muted">${list.length}</span></h1>
     <p class="muted">Policies that are not claimed, matured, lapsed or paid up.</p>
     ${list.map(listCard).join('') || '<p class="empty">No policies in force.</p>'}`;
+}
+
+const surrendered = () => data.policies.filter(p => p.claims?.some(c => c.type === 'surrender'));
+
+function surrenderedScreen() {
+  const list = byName(surrendered());
+  return `<a class="back" href="#due">← Due</a>
+    <h1>Surrendered <span class="muted">${list.length}</span></h1>
+    <p class="muted">Policies with a surrender recorded, by a claim or an imported surrender report.</p>
+    ${list.map(listCard).join('') || '<p class="empty">No surrendered policies.</p>'}`;
 }
 
 // Opened from an item on the Reports page: #list/<group>/<item>
@@ -385,7 +396,7 @@ function settingsScreen() {
 
 function render() {
   const [view, id, item] = location.hash.slice(1).split('/');
-  const screen = { clients: clientsScreen, client: clientScreen, reports: reportsScreen, settings: settingsScreen, lapsed: lapsedScreen, paidup: paidupScreen, inforce: inforceScreen, maturing: maturingScreen, list: listScreen }[view] ?? dueScreen;
+  const screen = { clients: clientsScreen, client: clientScreen, reports: reportsScreen, settings: settingsScreen, lapsed: lapsedScreen, paidup: paidupScreen, inforce: inforceScreen, maturing: maturingScreen, surrendered: surrenderedScreen, list: listScreen }[view] ?? dueScreen;
   app.innerHTML = screen(id, item);
   const name = profile().name || 'Set up profile';
   document.querySelector('#who').innerHTML = `<span class="avatar small" aria-hidden="true">${esc(profile().name ? initials(name) : '+')}</span><span>${esc(name)}</span>`;
