@@ -1,5 +1,5 @@
 import { cloudStore } from './store.js';
-import { iso, daysBetween, dueStatus, nextDueAfterPayment, daysToAnniversary, waNumber, MONTHS } from './logic.js';
+import { iso, daysBetween, dueStatus, nextDueAfterPayment, daysToAnniversary, waNumber, makeBackup, planRestore, MONTHS } from './logic.js';
 
 const app = document.querySelector('#app');
 const tabs = document.querySelector('#tabs');
@@ -156,7 +156,9 @@ function render() {
   const [view, id] = location.hash.slice(1).split('/');
   const screen = { clients: clientsScreen, client: clientScreen, dates: datesScreen }[view] ?? dueScreen;
   app.innerHTML = screen(id) + `<p class="account">${esc(user.email)}
-    <button class="link" data-act="out">Sign out</button></p>`;
+    <button class="link" data-act="out">Sign out</button></p>
+    <div class="actions"><button data-act="backup">Download backup</button><button data-act="restore">Restore backup</button></div>
+    <input id="file" type="file" accept=".json,application/json" hidden>`;
   const current = view === 'client' ? 'clients' : ['clients', 'dates'].includes(view) ? view : 'due';
   for (const a of tabs.children) a.toggleAttribute('aria-current', a.hash === '#' + current);
 }
@@ -219,6 +221,28 @@ function policyForm(clientId, p = {}) {
     p, v => ({ ...v, client_id: clientId, next_due: v.mode === 'single' ? null : v.next_due || v.start_date }));
 }
 
+// ---------- backup and restore ----------
+function downloadBackup() {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(makeBackup(data), null, 2)], { type: 'application/json' }));
+  a.download = `lic-backup-${today()}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  toast(`Backup of ${data.clients.length} clients and ${data.policies.length} policies downloaded.`);
+}
+
+async function restoreBackup(file) {
+  try {
+    let backup;
+    try { backup = JSON.parse(await file.text()); } catch { throw new Error('That file is not a backup.'); }
+    data = await store.load(); // match against what is saved right now
+    const plan = planRestore(backup, data);
+    if (!confirm(`Restore this backup? ${plan.added} records will be added and ${plan.updated} existing ones replaced with the backup's details. Nothing is deleted.`)) return;
+    try { await store.restore(plan); } finally { data = await store.load(); render(); }
+    toast('Backup restored.');
+  } catch (err) { toast(explain(err)); }
+}
+
 // ---------- events ----------
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]');
@@ -226,6 +250,8 @@ document.addEventListener('click', async e => {
   const { act, id } = el.dataset;
   try {
     if (act === 'close') sheet.close();
+    if (act === 'backup') { data = await store.load(); downloadBackup(); }
+    if (act === 'restore') document.querySelector('#file').click();
     if (act === 'out') {
       await store.signOut();
       history.replaceState(null, '', location.pathname);
@@ -253,6 +279,11 @@ document.addEventListener('input', e => {
   if (e.target.id !== 'search') return;
   search = e.target.value;
   document.querySelector('#rows').innerHTML = clientRows();
+});
+document.addEventListener('change', e => {
+  if (e.target.id !== 'file' || !e.target.files[0]) return;
+  restoreBackup(e.target.files[0]);
+  e.target.value = ''; // so the same file can be chosen again
 });
 addEventListener('hashchange', () => user && render());
 

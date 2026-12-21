@@ -8,3 +8,7 @@ Premium dues and follow-ups for insurance agents. Independent tool, not made or 
 - Settings: `config.js` holds the publishable Supabase URL and key
 
 Grace periods are assumed to be 15 days for monthly and 30 days otherwise. Check them against each plan's terms.
+
+## Backup and restore
+
+Signed in, use **Download backup** and **Restore backup** at the bottom of any screen. Restore adds or replaces records and never deletes. The file holds client personal details, so keep it private.

@@ -30,6 +30,12 @@ export async function cloudStore() {
       const q = db.from(TABLES[kind]);
       return check(await (id ? q.update(fields).eq('id', id) : q.insert(fields)).select().single());
     },
+    // Insert or update by id, in batches. Clients go first: policies point to them.
+    async restore(rows) {
+      for (const kind of ['clients', 'policies']) {
+        for (let i = 0; i < rows[kind].length; i += 500) check(await db.from(TABLES[kind]).upsert(rows[kind].slice(i, i + 500)));
+      }
+    },
     async remove(kind, id) { check(await db.from(TABLES[kind]).delete().eq('id', id)); },
   };
 }

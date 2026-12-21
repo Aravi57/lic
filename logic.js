@@ -48,3 +48,54 @@ export function waNumber(phone) {
   if (digits.length === 10) return '91' + digits;
   return digits.length > 10 ? digits : null;
 }
+
+// ---------- backup and restore ----------
+const CLIENT_FIELDS = ['name', 'phone', 'dob', 'address', 'notes'];
+const POLICY_FIELDS = ['policy_no', 'plan', 'sum_assured', 'premium', 'mode', 'start_date', 'maturity_date', 'next_due', 'closed'];
+const pick = (row, fields) => Object.fromEntries(fields.map(f => [f, row[f] ?? null]));
+
+export function makeBackup(data, now = new Date()) {
+  return {
+    app: 'lic', version: 1, saved_at: now.toISOString(),
+    clients: data.clients.map(c => pick(c, ['id', ...CLIENT_FIELDS])),
+    policies: data.policies.map(p => pick(p, ['id', 'client_id', ...POLICY_FIELDS])),
+  };
+}
+
+// Works out what a restore writes. Nothing is deleted. Clients match by id, or by name and
+// phone (a backup from another account); policies match by number. So restoring twice is safe.
+export function planRestore(backup, current) {
+  const fail = why => { throw new Error('This backup cannot be restored: ' + why); };
+  if (backup?.app !== 'lic' || backup.version !== 1 || !Array.isArray(backup.clients) || !Array.isArray(backup.policies)) {
+    fail('it is not a backup made by this app.');
+  }
+  const text = v => typeof v === 'string' && v.trim() !== '';
+  const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const amount = v => Number.isFinite(Number(v)) && Number(v) >= 0;
+  const key = c => JSON.stringify([c.name.trim().toLowerCase(), String(c.phone ?? '').replace(/\D/g, '')]);
+  const ids = new Map(), taken = new Set(), numbers = new Set();
+  let added = 0, updated = 0;
+  const target = match => { match ? updated++ : added++; return match ? match.id : crypto.randomUUID(); };
+
+  for (const c of backup.clients) if (!c || !text(c.id) || !text(c.name)) fail('a client has no name.');
+  // Exact id matches first, so a namesake cannot claim another client's record.
+  const byId = new Map(current.clients.map(c => [c.id, c]));
+  for (const c of backup.clients) if (byId.has(c.id)) taken.add(c.id);
+  const clients = backup.clients.map(c => {
+    const match = byId.get(c.id) ?? current.clients.find(x => !taken.has(x.id) && key(x) === key(c));
+    if (match) taken.add(match.id);
+    const id = target(match);
+    ids.set(c.id, id);
+    return { id, ...pick(c, CLIENT_FIELDS) };
+  });
+  const policies = backup.policies.map(p => {
+    if (!p || !text(p.policy_no) || !amount(p.premium) || !Object.hasOwn(MONTHS, p.mode) || !isDate(p.start_date)
+      || [p.next_due, p.maturity_date].some(d => d != null && !isDate(d))) fail('a policy has missing or wrong details.');
+    if (!ids.has(p.client_id)) fail(`policy ${p.policy_no} has no client.`);
+    if (numbers.has(p.policy_no)) fail(`policy ${p.policy_no} appears twice.`);
+    numbers.add(p.policy_no);
+    const match = current.policies.find(x => x.policy_no === p.policy_no);
+    return { id: target(match), client_id: ids.get(p.client_id), ...pick(p, POLICY_FIELDS), closed: Boolean(p.closed) };
+  });
+  return { clients, policies, added, updated };
+}
