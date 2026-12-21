@@ -136,14 +136,22 @@ function dueScreen() {
   return `<h1>${first ? `Hello, ${esc(first)}` : 'Premiums due'}</h1>
     ${first ? '' : '<a class="notice" href="#settings">Add your name in Settings. It will sign your WhatsApp messages.</a>'}
     <div class="stats"><a class="stat inforce" href="#inforce"><strong>${data.policies.filter(p => inForce(p, today())).length}</strong>In force ›</a>
+      <a class="stat late" href="#late"><strong>${lists.late.length}</strong>Late ›</a>
       <a class="stat lapsed" href="#lapsed"><strong>${lists.lapsed.length}</strong>Lapsed ›</a>
       <a class="stat paidup" href="#paidup"><strong>${lists.paidup.length}</strong>Paid up ›</a>
       <a class="stat maturing" href="#maturing"><strong>${maturingWithin(90).length}</strong>Maturing in 3 months ›</a></div>
     ${birthdaySection()}
     ${data.clients.length ? '' : '<div class="panel center"><p>No clients yet.</p><a class="btn primary" href="#settings">Import your policy register</a></div>'}
     ${group('overdue', 'Overdue, in grace period')}${group('week', 'Next 7 days')}${group('month', 'Next 30 days')}
-    ${data.clients.length && !soon.length ? '<p class="empty">Nothing due in the next 30 days.</p>' : ''}
-    ${group('late', 'Grace period over, not yet lapsed')}`;
+    ${data.clients.length && !soon.length ? '<p class="empty">Nothing due in the next 30 days.</p>' : ''}`;
+}
+
+function lateScreen() {
+  const list = data.policies.filter(p => dueStatus(p, today()) === 'late').sort((a, b) => String(b.next_due).localeCompare(String(a.next_due)));
+  return `<a class="back" href="#due">← Due</a>
+    <h1>Late policies <span class="muted">${list.length}</span></h1>
+    <p class="muted">The grace period is over, but they have not lapsed yet. Most recently due first.</p>
+    ${list.map(dueCard).join('') || '<p class="empty">No late policies.</p>'}`;
 }
 
 // Most recently lapsed first: those are the easiest to revive.
@@ -397,7 +405,7 @@ function settingsScreen() {
 
 function render() {
   const [view, id, item] = location.hash.slice(1).split('/');
-  const screen = { clients: clientsScreen, client: clientScreen, reports: reportsScreen, settings: settingsScreen, lapsed: lapsedScreen, paidup: paidupScreen, inforce: inforceScreen, maturing: maturingScreen, list: listScreen }[view] ?? dueScreen;
+  const screen = { clients: clientsScreen, client: clientScreen, reports: reportsScreen, settings: settingsScreen, lapsed: lapsedScreen, paidup: paidupScreen, inforce: inforceScreen, maturing: maturingScreen, late: lateScreen, list: listScreen }[view] ?? dueScreen;
   app.innerHTML = screen(id, item);
   const name = profile().name || 'Set up profile';
   document.querySelector('#who').innerHTML = `<span class="avatar small" aria-hidden="true">${esc(profile().name ? initials(name) : '+')}</span><span>${esc(name)}</span>`;
