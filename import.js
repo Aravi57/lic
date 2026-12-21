@@ -41,17 +41,18 @@ export function parseRegister(pages) {
     }
     // Each table row has exactly one 9-digit policy number.
     const anchors = items.filter(i => /^\d{9}$/.test(i.str) && i.x > 66 && i.x < 118)
-      .sort((a, b) => b.y - a.y).map(a => ({ y: a.y, cells: {} }));
+      .sort((a, b) => b.y - a.y).map(a => ({ y: a.y, number: a.str, cells: {} }));
     for (const item of [...items].sort((a, b) => b.y - a.y || a.x - b.x)) {
       // A cell that wraps continues just below its row, so take the closest row above.
       const row = anchors.findLast(a => a.y >= item.y - 4 && a.y - item.y < 22);
       const column = item.x > 36 && COLUMNS.find(([, right]) => item.x < right);
       if (row && column) (row.cells[column[0]] ??= []).push(item.str);
     }
-    for (const { cells } of anchors) {
+    for (const { number, cells } of anchors) {
       found++;
       const get = (key, gap = '') => (cells[key] ?? []).join(gap);
-      const policy_no = get('policy_no'), name = get('name', ' ').replace(/\s+/g, ' ');
+      // Not the joined cell: footer text under the last row can fall into that column.
+      const policy_no = number, name = get('name', ' ').replace(/\s+/g, ' ');
       const mode = MODES[get('mode').toUpperCase()], start_date = toDate(get('doc')), fup = get('fup');
       const premium = /^\d+$/.test(get('premium')) ? Number(get('premium')) : null;
       const problem = !name ? 'no name' : !mode ? 'unknown payment mode' : !start_date ? 'unreadable start date'
@@ -111,7 +112,8 @@ export function planImport(rows, current, newId = () => crypto.randomUUID()) {
     return c.id;
   }
 
-  const saved = new Map(current.policies.map(p => [p.policy_no, p]));
+  // An earlier import could save footer text after a number; match those on the 9 digits.
+  const saved = new Map(current.policies.map(p => [/^\d{9}(?=\D)/.exec(p.policy_no)?.[0] ?? p.policy_no, p]));
   const seen = new Set(), policies = [], duplicates = [];
   for (const row of [...rows].sort((a, b) => Boolean(b.phone) - Boolean(a.phone))) {
     if (seen.has(row.policy_no)) { duplicates.push(`${row.policy_no} ${row.name}: listed twice`); continue; }

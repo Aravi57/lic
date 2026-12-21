@@ -141,4 +141,13 @@ assert.deepEqual([credited.policies[0].commissions, credited.unknown.map(r => r.
   const back = planDue(list, { policies: [{ ...one.policies[0], next_due: '2027-08-31' }] });
   assert.deepEqual([back.policies[0].next_due, back.earlier.length], ['2027-02-28', 1]);
 }
+// Footer text under the last row must not become part of its policy number.
+{
+  const c = (str, x, y) => ({ str, x, y });
+  const page = [c('1', 51, 317), c('Some Name', 171, 317), c('14/12/2025', 250, 317), c('774/13/5', 305, 317), c('YLY', 348, 317), c('100', 379, 317), c('14/12/2027', 476, 317), c('123456789', 93, 316), c('Test Message', 67, 299)];
+  const { rows } = parseRegister([page]);
+  assert.equal(rows[0].policy_no, '123456789');
+  const fixed = planImport(rows, { clients: [{ id: 'c', name: 'Some Name' }], policies: [{ id: 'p', client_id: 'c', policy_no: '123456789Test Message' }] });
+  assert.deepEqual([fixed.added.policies, fixed.updated, fixed.policies[0].id, fixed.policies[0].policy_no], [0, 1, 'p', '123456789']);
+}
 console.log('all checks passed');
