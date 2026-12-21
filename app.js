@@ -574,3 +574,6 @@ document.addEventListener('change', e => {
 addEventListener('hashchange', () => { if (user && !store.recovery) { render(); scrollTo(0, 0); } });
 
 start();
+
+// Keeps phones from running old files after an update (see sw.js).
+navigator.serviceWorker?.register('sw.js');
