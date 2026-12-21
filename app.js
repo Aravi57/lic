@@ -1,4 +1,4 @@
-import { cloudStore, demoStore } from './store.js';
+import { cloudStore } from './store.js';
 import { iso, daysBetween, dueStatus, nextDueAfterPayment, daysToAnniversary, waNumber, MONTHS } from './logic.js';
 
 const app = document.querySelector('#app');
@@ -26,16 +26,14 @@ const explain = e => e.code === '23505' ? 'That policy number is already saved.'
 // ---------- start and sign in ----------
 async function start() {
   try {
-    const demo = sessionStorage.getItem('demo') === '1';
-    store = demo ? demoStore() : await cloudStore();
+    store = await cloudStore();
     user = await store.user();
     if (!user) return signInScreen();
     data = await store.load();
     tabs.hidden = false;
     render();
   } catch (e) {
-    app.innerHTML = `<p class="empty">Could not connect. Check your internet and reload.<br><small>${esc(explain(e))}</small></p>
-      <button class="link" data-act="demo">Open with sample data instead</button>`;
+    app.innerHTML = `<p class="empty">Could not connect. Check your internet and reload.<br><small>${esc(explain(e))}</small></p>`;
   }
 }
 
@@ -51,7 +49,6 @@ function signInScreen() {
         <button class="primary" value="in">Sign in</button>
         <button value="up">Create account</button>
       </form>
-      <button class="link" data-act="demo">Try with sample data</button>
       <p class="fine">Independent tool. Not made or endorsed by LIC of India.</p>
     </section>`;
   app.querySelector('#auth').onsubmit = async e => {
@@ -158,8 +155,8 @@ function datesScreen() {
 function render() {
   const [view, id] = location.hash.slice(1).split('/');
   const screen = { clients: clientsScreen, client: clientScreen, dates: datesScreen }[view] ?? dueScreen;
-  app.innerHTML = screen(id) + `<p class="account">${esc(user.email)}${store.demo ? ': stays in this browser' : ''}
-    <button class="link" data-act="out">${store.demo ? 'Leave sample data' : 'Sign out'}</button></p>`;
+  app.innerHTML = screen(id) + `<p class="account">${esc(user.email)}
+    <button class="link" data-act="out">Sign out</button></p>`;
   const current = view === 'client' ? 'clients' : ['clients', 'dates'].includes(view) ? view : 'due';
   for (const a of tabs.children) a.toggleAttribute('aria-current', a.hash === '#' + current);
 }
@@ -228,11 +225,9 @@ document.addEventListener('click', async e => {
   if (!el) return;
   const { act, id } = el.dataset;
   try {
-    if (act === 'demo') { sessionStorage.setItem('demo', '1'); await start(); }
     if (act === 'close') sheet.close();
     if (act === 'out') {
       await store.signOut();
-      sessionStorage.removeItem('demo');
       history.replaceState(null, '', location.pathname);
       data = { clients: [], policies: [] };
       user = null;
