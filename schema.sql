@@ -1,4 +1,4 @@
--- Renewal Book tables. Prefix la_ because this database is shared with other apps.
+-- Renewal Book tables (la_ prefix).
 create table public.la_clients (
   id uuid primary key default gen_random_uuid(),
   agent_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
