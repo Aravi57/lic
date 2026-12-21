@@ -94,6 +94,23 @@ th, td { padding: 8px 4px; text-align: right; border-top: 1px solid var(--line);
 th { font-weight: 500; color: var(--muted); border-top: 0; }
 th:first-child, td:first-child { text-align: left; white-space: nowrap; }
 
+/* charts */
+.chart > .fine { margin: 2px 0 10px; }
+.chart output { display: block; font-weight: 600; font-size: .9rem; font-variant-numeric: tabular-nums; margin-bottom: 8px; }
+.columns { display: flex; gap: 2px; }
+.columns button { flex: 1; min-width: 0; display: block; padding: 0; border: 0; border-radius: 4px; background: none; }
+.columns button:active { transform: none; }
+.columns .plot { display: flex; align-items: flex-end; justify-content: center; height: 120px; border-bottom: 1px solid #c3c9c2; }
+.columns i { width: 100%; max-width: 24px; background: var(--brand-2); border-radius: 4px 4px 0 0; }
+.columns button:hover i, .columns button:focus-visible i { background: var(--brand); }
+.columns small { font-size: .7rem; text-align: center; margin-top: 4px; }
+.chart details.numbers { margin-top: 8px; }
+.chart details.numbers summary { padding: 8px 0; margin: 0; border: 0; background: none; font-size: .82rem; color: var(--brand-2); font-weight: 500; }
+.bar { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; margin-bottom: 10px; font-size: .85rem; }
+.bar span { overflow-wrap: anywhere; }
+.bar strong { font-variant-numeric: tabular-nums; }
+.bar i { grid-column: 1 / -1; height: 10px; margin-top: 4px; background: var(--brand-2); border-radius: 0 4px 4px 0; }
+
 /* controls */
 button, .btn { font: inherit; min-height: 44px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
 .iconbtn { border: 0; background: none; color: #fff; }
@@ -107,7 +124,7 @@ button, .btn, .iconbtn, .who { transition: transform 140ms var(--ease-out), back
 button:active, .btn:active, .iconbtn:active, .who:active { transform: scale(.97); }
 button.item:active { transform: none; }
 @media (hover: hover) and (pointer: fine) {
-  .btn:hover, button:not(.primary, .soft, .iconbtn, .item, .link):hover { background: var(--tint); }
+  .btn:hover, button:not(.primary, .soft, .iconbtn, .item, .link, [data-tip]):hover { background: var(--tint); }
   .iconbtn:hover, .who:hover { background: rgb(255 255 255 / .1); }
   .row:hover { border-color: #b9c9c2; }
 }

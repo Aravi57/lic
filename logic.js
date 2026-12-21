@@ -61,7 +61,37 @@ function totals(policies) {
   return { policies: policies.length, premium: sum(annualPremium), sumAssured: sum(p => Number(p.sum_assured) || 0) };
 }
 
-export function report(policies, today, years = 5) {
+// Premiums that fall due in each of the next 12 calendar months, this one included.
+function collections(live, today) {
+  const start = today.slice(0, 8) + '01';
+  const months = Array.from({ length: 12 }, (_, i) => ({ month: addMonths(start, i).slice(0, 7), premium: 0, count: 0 }));
+  for (const p of live) {
+    const step = MONTHS[p.mode];
+    if (!step) continue;
+    for (let due = p.next_due; due && due.slice(0, 7) <= months[11].month; due = addMonths(due, step, Number(p.start_date.slice(8)))) {
+      if (premiumsDone({ ...p, next_due: due }) || (p.maturity_date && due >= p.maturity_date)) break;
+      const slot = months.find(m => m.month === due.slice(0, 7));
+      if (slot) { slot.premium += Number(p.premium); slot.count++; }
+    }
+  }
+  return months;
+}
+
+// Every policy belongs to exactly one of these.
+function state(p, today) {
+  if (inForce(p, today)) return 'In force';
+  const status = dueStatus(p, today);
+  return status === 'lapsed' ? 'Lapsed' : status === 'paidup' ? 'Paid up' : status === 'matured' ? 'Matured' : 'Claimed or closed';
+}
+
+// [label, number] pairs, largest first.
+function tally(rows, key, value = () => 1) {
+  const sums = new Map();
+  for (const row of rows) sums.set(key(row), (sums.get(key(row)) ?? 0) + value(row));
+  return [...sums].sort((a, b) => b[1] - a[1]);
+}
+
+export function report(policies, today, years = 10) {
   const live = policies.filter(p => inForce(p, today));
   const stopped = policies.filter(p => ['lapsed', 'paidup'].includes(dueStatus(p, today))).length;
   const now = financialYear(today);
@@ -70,6 +100,12 @@ export function report(policies, today, years = 5) {
     yearlyPremium: totals(live.filter(p => p.mode !== 'single' && !premiumsDone(p))).premium,
     sumAssured: totals(live).sumAssured,
     clients: new Set(live.map(p => p.client_id)).size,
+    months: collections(live, today),
+    states: tally(policies, p => state(p, today)),
+    modes: tally(live, p => p.mode),
+    // LIC writes a plan as table/term/paying-term; group by the table number.
+    plans: tally(live, p => { const parts = String(p.plan ?? '').split('/'); return parts.length === 3 ? `Plan ${parts[0]}` : p.plan || 'Not given'; }),
+    topClients: tally(live.filter(p => p.mode !== 'single' && !premiumsDone(p)), p => p.client_id, annualPremium).slice(0, 5),
     retention: live.length + stopped ? Math.round(100 * live.length / (live.length + stopped)) : null,
     years: Array.from({ length: years }, (_, i) => ({ year: now - i, ...totals(policies.filter(p => financialYear(p.start_date) === now - i)) })),
   };

@@ -126,29 +126,6 @@ function dueCard(p) {
   </article>`;
 }
 
-function reportSection() {
-  if (!data.policies.length) return '';
-  const r = report(data.policies, today());
-  const [now] = r.years;
-  const fy = year => `${year}-${String(year + 1).slice(2)}`;
-  const figure = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
-  return `<h2>Performance report</h2>
-    <section class="panel">
-      <b>This financial year, ${fy(now.year)}</b>
-      <dl class="figures">${figure('New policies', now.policies)}${figure('New annual premium', money(now.premium))}${figure('New sum assured', money(now.sumAssured))}</dl>
-    </section>
-    <section class="panel">
-      <b>Business in force</b>
-      <dl class="figures">${figure('Premium a year', money(r.yearlyPremium))}${figure('Sum assured', money(r.sumAssured))}${figure('Clients', r.clients)}${figure('Policies retained', r.retention === null ? '–' : `${r.retention}%`)}</dl>
-    </section>
-    <section class="panel">
-      <b>New business by year</b>
-      <table><thead><tr><th>Year</th><th>Policies</th><th>Annual premium</th><th>Sum assured</th></tr></thead>
-      <tbody>${r.years.map(y => `<tr><td>${fy(y.year)}</td><td>${y.policies}</td><td>${money(y.premium)}</td><td>${money(y.sumAssured)}</td></tr>`).join('')}</tbody></table>
-      <p class="fine">Worked out from the policies saved here, by start date. Single premiums count once. Policies retained is in force against lapsed and paid up.</p>
-    </section>`;
-}
-
 function dueScreen() {
   const sorted = [...data.policies].sort((a, b) => String(a.next_due).localeCompare(String(b.next_due)));
   const byStatus = key => sorted.filter(p => dueStatus(p, today()) === key);
@@ -162,7 +139,7 @@ function dueScreen() {
       <a class="stat lapsed" href="#lapsed"><strong>${lists.lapsed.length}</strong>Lapsed ›</a>
       <a class="stat paidup" href="#paidup"><strong>${lists.paidup.length}</strong>Paid up ›</a>
       <a class="stat maturing" href="#maturing"><strong>${maturingWithin(90).length}</strong>Maturing in 3 months ›</a></div>
-    ${reportSection()}
+    ${birthdaySection()}
     ${data.clients.length ? '' : '<div class="panel center"><p>No clients yet.</p><a class="btn primary" href="#settings">Import your policy register</a></div>'}
     ${group('overdue', 'Overdue, in grace period')}${group('week', 'Next 7 days')}${group('month', 'Next 30 days')}
     ${data.clients.length && !soon.length ? '<p class="empty">Nothing due in the next 30 days.</p>' : ''}
@@ -278,17 +255,66 @@ function maturingScreen() {
     ${list.map(maturityCard).join('') || '<p class="empty">No policies mature in the next 3 months.</p>'}`;
 }
 
-function datesScreen() {
-  const birthdays = data.clients.filter(c => c.dob)
-    .map(c => ({ c, days: daysToAnniversary(c.dob, today()) }))
-    .filter(x => x.days <= 30).sort((a, b) => a.days - b.days);
-  const maturing = maturingWithin(90);
-  const card = (c, line, message) => `<article class="card">${who(c, line)}<footer>${contact(c, message)}</footer></article>`;
-  return `<h1>Dates</h1>
-    <h2>Birthdays, next 30 days</h2>
-    ${birthdays.map(({ c, days }) => card(c, days === 0 ? 'Today' : `In ${plural(days, 'day')}`, `Dear ${c.name}, wishing you a very happy birthday!`)).join('') || '<p class="empty">None coming up. Birthdays appear once you add a date of birth to a client.</p>'}
-    <h2>Maturities, next 90 days</h2>
-    ${maturing.map(maturityCard).join('') || '<p class="empty">None coming up.</p>'}`;
+// ---------- reports ----------
+// One series per chart, so one colour and no legend. Tap or hover a column for its figure.
+function columns(title, note, points, format) {
+  const max = Math.max(...points.map(p => p.value), 1);
+  const peak = points.reduce((a, b) => (b.value > a.value ? b : a));
+  const tip = p => `${p.name}: ${format(p.value)}${p.extra ? `, ${p.extra}` : ''}`;
+  return `<section class="panel chart"><b>${title}</b><p class="fine">${note}</p>
+    <output>${tip(peak)}</output>
+    <div class="columns">${points.map(p => `<button type="button" data-tip="${esc(tip(p))}" aria-label="${esc(tip(p))}">
+      <span class="plot"><i style="height:${p.value ? Math.max(2, 100 * p.value / max) : 0}%"></i></span><small>${p.label}</small></button>`).join('')}</div>
+    <details class="numbers"><summary>Show numbers</summary><table><tbody>${points.map(p => `<tr><td>${p.name}</td><td>${format(p.value)}</td></tr>`).join('')}</tbody></table></details>
+  </section>`;
+}
+
+function bars(title, note, rows, format = String) {
+  if (!rows.length) return '';
+  const max = Math.max(...rows.map(r => r[1]), 1);
+  return `<section class="panel chart"><b>${title}</b><p class="fine">${note}</p>
+    ${rows.map(([label, value]) => `<div class="bar"><span>${esc(label)}</span><strong>${format(value)}</strong><i style="width:${Math.max(1, 100 * value / max)}%"></i></div>`).join('')}
+  </section>`;
+}
+
+function reportsScreen() {
+  if (!data.policies.length) return '<h1>Reports</h1><p class="empty">Reports appear once you have policies. Import your register in Settings.</p>';
+  const r = report(data.policies, today());
+  const [now] = r.years;
+  const fy = year => `${year}-${String(year + 1).slice(2)}`;
+  const figure = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  const monthName = (month, options) => new Date(month + '-01T00:00').toLocaleDateString('en-IN', options);
+  const cases = n => plural(n, 'premium');
+  const years = [...r.years].reverse();
+  const plans = r.plans.length > 7 ? [...r.plans.slice(0, 6), ['Other plans', r.plans.slice(6).reduce((s, x) => s + x[1], 0)]] : r.plans;
+  return `<h1>Reports</h1>
+    <section class="panel">
+      <b>This financial year, ${fy(now.year)}</b>
+      <dl class="figures">${figure('New policies', now.policies)}${figure('New annual premium', money(now.premium))}${figure('New sum assured', money(now.sumAssured))}</dl>
+    </section>
+    <section class="panel">
+      <b>Business in force</b>
+      <dl class="figures">${figure('Premium a year', money(r.yearlyPremium))}${figure('Sum assured', money(r.sumAssured))}${figure('Clients', r.clients)}${figure('Policies retained', r.retention === null ? '–' : `${r.retention}%`)}</dl>
+    </section>
+    ${columns('Premium falling due', 'Next 12 months, from policies in force. Overdue amounts from earlier months are not included.',
+      r.months.map(m => ({ label: monthName(m.month, { month: 'narrow' }), name: monthName(m.month, { month: 'short', year: 'numeric' }), value: m.premium, extra: cases(m.count) })), money)}
+    ${columns('New annual premium', 'By financial year of the start date, last 10 years.',
+      years.map(y => ({ label: String(y.year).slice(2), name: fy(y.year), value: y.premium })), money)}
+    ${columns('New policies', 'By financial year of the start date, last 10 years.',
+      years.map(y => ({ label: String(y.year).slice(2), name: fy(y.year), value: y.policies })), v => plural(v, 'policy', 'policies'))}
+    ${bars('Where your policies stand', `All ${data.policies.length} policies saved here.`, r.states)}
+    ${bars('How premiums are paid', 'Policies in force.', r.modes.map(([mode, n]) => [mode[0].toUpperCase() + mode.slice(1), n]))}
+    ${bars('Plans you sell most', 'Policies in force, by plan number.', plans)}
+    ${bars('Top clients', 'Premium a year on policies in force.', r.topClients.map(([id, v]) => [client(id)?.name ?? 'Unknown', v]), money)}
+    <p class="fine">Worked out from the policies saved here, not from LIC's records. Single premiums count once in new business. Policies retained is in force against lapsed and paid up.</p>`;
+}
+
+// Birthdays used to live on the Dates tab.
+function birthdaySection() {
+  const list = data.clients.filter(c => c.dob).map(c => ({ c, days: daysToAnniversary(c.dob, today()) }))
+    .filter(x => x.days <= 7).sort((a, b) => a.days - b.days);
+  return list.length ? `<h2>Birthdays, next 7 days</h2>${list.map(({ c, days }) => `<article class="card">${who(c, days === 0 ? 'Today' : `In ${plural(days, 'day')}`)}
+    <footer>${contact(c, `Dear ${c.name}, wishing you a very happy birthday!`)}</footer></article>`).join('')}` : '';
 }
 
 const field = (label, name, value, attrs = '') => `<label>${label}<input name="${name}" value="${esc(value)}" ${attrs}></label>`;
@@ -325,12 +351,12 @@ function settingsScreen() {
 
 function render() {
   const [view, id] = location.hash.slice(1).split('/');
-  const screen = { clients: clientsScreen, client: clientScreen, dates: datesScreen, settings: settingsScreen, lapsed: lapsedScreen, paidup: paidupScreen, inforce: inforceScreen, maturing: maturingScreen }[view] ?? dueScreen;
+  const screen = { clients: clientsScreen, client: clientScreen, reports: reportsScreen, settings: settingsScreen, lapsed: lapsedScreen, paidup: paidupScreen, inforce: inforceScreen, maturing: maturingScreen }[view] ?? dueScreen;
   app.innerHTML = screen(id);
   const name = profile().name || 'Set up profile';
   document.querySelector('#who').innerHTML = `<span class="avatar small" aria-hidden="true">${esc(profile().name ? initials(name) : '+')}</span><span>${esc(name)}</span>`;
   document.querySelector('#gear').toggleAttribute('aria-current', view === 'settings');
-  const current = view === 'client' ? 'clients' : ['clients', 'dates', 'settings'].includes(view) ? view : 'due';
+  const current = view === 'client' ? 'clients' : ['clients', 'reports', 'settings'].includes(view) ? view : 'due';
   for (const a of tabs.children) a.toggleAttribute('aria-current', a.hash === '#' + current);
 }
 
@@ -528,6 +554,11 @@ document.addEventListener('submit', async e => {
     if (kind === 'password') { await store.changePassword(new FormData(e.target).get('password')); e.target.reset(); toast('Password changed.'); }
   } catch (err) { toast(explain(err)); }
   button.disabled = false;
+});
+// Chart readout: hover, keyboard focus or tap.
+for (const type of ['pointerover', 'focusin', 'click']) document.addEventListener(type, e => {
+  const mark = e.target.closest?.('[data-tip]');
+  if (mark) mark.closest('.chart').querySelector('output').textContent = mark.dataset.tip;
 });
 document.addEventListener('input', e => {
   if (e.target.id !== 'search') return;
