@@ -137,7 +137,7 @@ function dueScreen() {
     ${first ? '' : '<a class="notice" href="#settings">Add your name in Settings. It will sign your WhatsApp messages.</a>'}
     <div class="stats"><a class="stat lapsed" href="#lapsed"><strong>${lists.lapsed.length}</strong>Lapsed ›</a>
       <a class="stat paidup" href="#paidup"><strong>${lists.paidup.length}</strong>Paid up ›</a>
-      <a class="stat maturing" href="#maturing"><strong>${maturingWithin(7).length}</strong>Maturing in 7 days ›</a></div>
+      <a class="stat maturing" href="#maturing"><strong>${maturingWithin(90).length}</strong>Maturing in 3 months ›</a></div>
     ${data.clients.length ? '' : '<div class="panel center"><p>No clients yet.</p><a class="btn primary" href="#settings">Import your policy register</a></div>'}
     ${group('overdue', 'Overdue, in grace period')}${group('week', 'Next 7 days')}${group('month', 'Next 30 days')}
     ${data.clients.length && !soon.length ? '<p class="empty">Nothing due in the next 30 days.</p>' : ''}
