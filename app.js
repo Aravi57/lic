@@ -1,6 +1,6 @@
 import { cloudStore } from './store.js';
 import { readPdf, parseRegister, planImport } from './import.js';
-import { iso, daysBetween, dueStatus, inForce, premiumsDone, CLAIMS, endsPolicy, nextDueAfterPayment, daysToAnniversary, waNumber, makeBackup, planRestore, MONTHS } from './logic.js';
+import { iso, daysBetween, dueStatus, inForce, report, premiumsDone, CLAIMS, endsPolicy, nextDueAfterPayment, daysToAnniversary, waNumber, makeBackup, planRestore, MONTHS } from './logic.js';
 
 const app = document.querySelector('#app');
 const bar = document.querySelector('#bar');
@@ -126,6 +126,29 @@ function dueCard(p) {
   </article>`;
 }
 
+function reportSection() {
+  if (!data.policies.length) return '';
+  const r = report(data.policies, today());
+  const [now] = r.years;
+  const fy = year => `${year}-${String(year + 1).slice(2)}`;
+  const figure = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  return `<h2>Performance report</h2>
+    <section class="panel">
+      <b>This financial year, ${fy(now.year)}</b>
+      <dl class="figures">${figure('New policies', now.policies)}${figure('New annual premium', money(now.premium))}${figure('New sum assured', money(now.sumAssured))}</dl>
+    </section>
+    <section class="panel">
+      <b>Business in force</b>
+      <dl class="figures">${figure('Premium a year', money(r.yearlyPremium))}${figure('Sum assured', money(r.sumAssured))}${figure('Clients', r.clients)}${figure('Policies retained', r.retention === null ? '–' : `${r.retention}%`)}</dl>
+    </section>
+    <section class="panel">
+      <b>New business by year</b>
+      <table><thead><tr><th>Year</th><th>Policies</th><th>Annual premium</th><th>Sum assured</th></tr></thead>
+      <tbody>${r.years.map(y => `<tr><td>${fy(y.year)}</td><td>${y.policies}</td><td>${money(y.premium)}</td><td>${money(y.sumAssured)}</td></tr>`).join('')}</tbody></table>
+      <p class="fine">Worked out from the policies saved here, by start date. Single premiums count once. Policies retained is in force against lapsed and paid up.</p>
+    </section>`;
+}
+
 function dueScreen() {
   const sorted = [...data.policies].sort((a, b) => String(a.next_due).localeCompare(String(b.next_due)));
   const byStatus = key => sorted.filter(p => dueStatus(p, today()) === key);
@@ -139,6 +162,7 @@ function dueScreen() {
       <a class="stat lapsed" href="#lapsed"><strong>${lists.lapsed.length}</strong>Lapsed ›</a>
       <a class="stat paidup" href="#paidup"><strong>${lists.paidup.length}</strong>Paid up ›</a>
       <a class="stat maturing" href="#maturing"><strong>${maturingWithin(90).length}</strong>Maturing in 3 months ›</a></div>
+    ${reportSection()}
     ${data.clients.length ? '' : '<div class="panel center"><p>No clients yet.</p><a class="btn primary" href="#settings">Import your policy register</a></div>'}
     ${group('overdue', 'Overdue, in grace period')}${group('week', 'Next 7 days')}${group('month', 'Next 30 days')}
     ${data.clients.length && !soon.length ? '<p class="empty">Nothing due in the next 30 days.</p>' : ''}

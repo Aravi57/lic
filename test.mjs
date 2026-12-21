@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { addMonths, nextDueAfterPayment, dueStatus, inForce, daysToAnniversary, waNumber, makeBackup, planRestore } from './logic.js';
+import { addMonths, nextDueAfterPayment, dueStatus, inForce, report, financialYear, daysToAnniversary, waNumber, makeBackup, planRestore } from './logic.js';
 import { parseRegister, planImport } from './import.js';
 
 assert.equal(addMonths('2026-01-31', 1), '2026-02-28');
@@ -68,4 +68,13 @@ assert.throws(() => parseRegister([[at('hello', 100, 100)]]), /No policies found
 const live = o => inForce({ mode: 'yearly', start_date: '2000-03-28', next_due: '2027-03-28', ...o }, '2026-12-21');
 assert.deepEqual([live({}), live({ claims: [{ type: 'sb' }] }), live({ next_due: '2026-11-01' })], [true, true, true]);
 assert.deepEqual([live({ claims: [{ type: 'death' }] }), live({ closed: true }), live({ next_due: '2026-01-01' }), live({ next_due: '2010-01-01' }), live({ maturity_date: '2020-03-28', next_due: null })], [false, false, false, false, false]);
+assert.deepEqual([financialYear('2026-03-31'), financialYear('2026-04-01')], [2025, 2026]);
+const book = [
+  { client_id: 'a', mode: 'quarterly', premium: 100, sum_assured: 1000, start_date: '2026-05-01', next_due: '2027-02-01' },
+  { client_id: 'a', mode: 'single', premium: 500, sum_assured: null, start_date: '2025-05-01', next_due: null },
+  { client_id: 'b', mode: 'yearly', premium: 50, sum_assured: 200, start_date: '2015-05-01', next_due: '2024-05-01' },
+];
+const r = report(book, '2026-12-21');
+assert.deepEqual([r.yearlyPremium, r.sumAssured, r.clients, r.retention], [400, 1000, 1, 67]);
+assert.deepEqual(r.years.slice(0, 2).map(y => [y.year, y.policies, y.premium]), [[2026, 1, 400], [2025, 1, 500]]);
 console.log('all checks passed');

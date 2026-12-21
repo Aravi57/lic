@@ -88,6 +88,12 @@ button.item { display: block; width: 100%; text-align: left; border: 0; border-r
 button.item + button.item { border-top: 1px solid var(--line); }
 button.item b { font-weight: 600; }
 
+.figures dd { font-size: 1.15rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: .82rem; font-variant-numeric: tabular-nums; }
+th, td { padding: 8px 4px; text-align: right; border-top: 1px solid var(--line); }
+th { font-weight: 500; color: var(--muted); border-top: 0; }
+th:first-child, td:first-child { text-align: left; white-space: nowrap; }
+
 /* controls */
 button, .btn { font: inherit; min-height: 44px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
 .iconbtn { border: 0; background: none; color: #fff; }

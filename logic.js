@@ -50,6 +50,31 @@ export function dueStatus(p, today) {
 export const inForce = (p, today) => !p.closed && !(p.claims ?? []).some(c => endsPolicy(c.type))
   && !['matured', 'lapsed', 'paidup'].includes(dueStatus(p, today));
 
+// ---------- performance report ----------
+// Indian financial year (April to March), named by the year it starts in.
+export const financialYear = date => Number(date.slice(0, 4)) - (date.slice(5, 7) < '04' ? 1 : 0);
+// Premium for one year. A single premium counts once.
+export const annualPremium = p => Number(p.premium) * (MONTHS[p.mode] ? 12 / MONTHS[p.mode] : 1);
+
+function totals(policies) {
+  const sum = value => policies.reduce((s, p) => s + value(p), 0);
+  return { policies: policies.length, premium: sum(annualPremium), sumAssured: sum(p => Number(p.sum_assured) || 0) };
+}
+
+export function report(policies, today, years = 5) {
+  const live = policies.filter(p => inForce(p, today));
+  const stopped = policies.filter(p => ['lapsed', 'paidup'].includes(dueStatus(p, today))).length;
+  const now = financialYear(today);
+  return {
+    // Premium still to be collected every year: single and fully paid policies bring none.
+    yearlyPremium: totals(live.filter(p => p.mode !== 'single' && !premiumsDone(p))).premium,
+    sumAssured: totals(live).sumAssured,
+    clients: new Set(live.map(p => p.client_id)).size,
+    retention: live.length + stopped ? Math.round(100 * live.length / (live.length + stopped)) : null,
+    years: Array.from({ length: years }, (_, i) => ({ year: now - i, ...totals(policies.filter(p => financialYear(p.start_date) === now - i)) })),
+  };
+}
+
 export const CLAIMS = { maturity: 'Maturity claim', sb: 'SB claim', surrender: 'Surrender', death: 'Death claim' };
 // An SB (survival benefit) payout leaves the policy running; the others end it.
 export const endsPolicy = type => type !== 'sb';
