@@ -16,3 +16,7 @@ Use **Download backup** and **Restore backup** in **Settings**. Restore adds or 
 ## Import from PDF
 
 In **Settings**, use **Import from PDF** with a "Policy Register" PDF. It is read on your device. Policies are matched by number and grouped by client name and mobile. Maturity dates are worked out from the plan's term.
+
+## Calculator
+
+`calc.js` holds the premium rates (LIC sales brochures in force from 22 Sep 2025) and bonus rates (LIC valuation of 31 March 2021, for the earlier version of each plan). Update them there when LIC publishes new ones, then run `node test.mjs`.

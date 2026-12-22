@@ -1,5 +1,6 @@
 import { cloudStore } from './store.js';
 import { readPdf, parseRegister, planImport, readHeading, classify, policyNumbers, planStatus, parseCommission, planCommission, parseDueList, planDue, REPORTS } from './import.js';
+import { PLANS, quote } from './calc.js';
 import { iso, daysBetween, dueStatus, inForce, report, premiumsDone, CLAIMS, endsPolicy, withCommission, commissionIn, commissionMonths, nextDueAfterPayment, daysToAnniversary, waNumber, makeBackup, planRestore, MONTHS } from './logic.js';
 
 const app = document.querySelector('#app');
@@ -373,6 +374,68 @@ function birthdaySection() {
 
 const field = (label, name, value, attrs = '') => `<label>${label}<input name="${name}" value="${esc(value)}" ${attrs}></label>`;
 
+// ---------- calculator ----------
+let calc = { plan: '715', age: '30', term: '25', sum: '500000', mode: 'yearly', premium: '', bonus: '', fab: '' };
+const calcQuote = () => quote({
+  plan: calc.plan, mode: calc.mode, age: Number(calc.age || NaN), term: Number(calc.term || NaN), sum: Number(calc.sum),
+  premium: Number(calc.premium) || undefined, bonus: calc.bonus === '' ? undefined : Number(calc.bonus), fab: Number(calc.fab) || 0,
+});
+const whole = n => money(Math.round(n));
+const options = (list, chosen) => list.map(([value, text]) => `<option value="${value}" ${String(value) === String(chosen) ? 'selected' : ''}>${text}</option>`).join('');
+
+function calculatorScreen() {
+  const p = PLANS[calc.plan];
+  const term = p.paying
+    ? `<label>${p.wholeLife ? 'Pay premiums for' : 'Term'}<select name="term">${options(Object.entries(p.paying).map(([t, pay]) => [t, p.wholeLife ? `${t} years` : `${t} years, pay for ${pay}`]), calc.term)}</select></label>`
+    : field('Term (years)', 'term', calc.term, `type="number" inputmode="numeric" min="${p.terms[0]}" max="${p.terms[1]}"`);
+  return `<h1>Calculator</h1>
+    <form class="panel" id="calc">
+      <label>Plan<select name="plan">${options(Object.entries(PLANS).map(([no, x]) => [no, `${x.name} (${no})`]), calc.plan)}</select></label>
+      <div class="pair">${field('Age', 'age', calc.age, 'type="number" inputmode="numeric" min="1" max="65"')}${term}</div>
+      <div class="pair">${field('Sum assured (₹)', 'sum', calc.sum, 'type="number" inputmode="numeric" min="200000" step="5000"')}
+      <label>Paid<select name="mode">${options(['yearly', 'half-yearly', 'quarterly', 'monthly'].map(m => [m, m]), calc.mode)}</select></label></div>
+      <details ${calc.premium || calc.bonus || calc.fab ? 'open' : ''}><summary>Change premium or bonus</summary>
+        ${field('Exact premium from LIC (₹)', 'premium', calc.premium, 'type="number" inputmode="decimal" min="0" step="any" placeholder="Leave empty to use the calculated one"')}
+        ${field('Yearly bonus per ₹1,000 sum assured', 'bonus', calc.bonus, 'type="number" inputmode="decimal" min="0" step="any"')}
+        ${field('Final additional bonus per ₹1,000 sum assured', 'fab', calc.fab, 'type="number" inputmode="decimal" min="0" step="any" placeholder="0"')}
+      </details>
+    </form>
+    <div id="quote" aria-live="polite">${quoteView()}</div>`;
+}
+
+function quoteView() {
+  const q = calcQuote();
+  if (q.error) return `<p class="empty">${q.error}</p>`;
+  if (!q.instalment) return '<p class="empty">LIC’s brochure has no sample premium near this age and term. Open “Change premium or bonus” and enter the premium from LIC.</p>';
+  const figure = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  const about = q.source === 'estimate' ? 'About ' : '';
+  const premiumNote = {
+    brochure: 'Premium is from the rates in LIC’s brochure.',
+    estimate: 'Premium is an estimate between the ages and terms in LIC’s brochure. Check the exact figure with LIC before quoting it.',
+    entered: 'Premium is the one you entered.',
+  }[q.source];
+  return `<section class="panel">
+      <dl class="figures">${figure(`Premium, ${calc.mode}`, about + whole(q.instalment))}${figure(`Total paid in ${q.paying} years`, about + whole(q.paid))}
+      ${q.income ? figure(`Every year from age ${q.incomeFrom}`, whole(q.income)) : ''}
+      ${figure(`Estimated maturity, age ${q.maturityAge}`, q.maturity == null ? 'Enter a bonus rate' : whole(q.maturity))}</dl>
+      ${q.maturity == null ? '' : `<p class="muted">Maturity is ${whole(Number(calc.sum))} sum assured + ${whole(q.bonusTotal)} bonus (₹${q.bonusRate} per ₹1,000 for ${q.years} years)${q.fabTotal ? ` + ${whole(q.fabTotal)} final additional bonus` : ''}.</p>`}
+      ${calc.plan === '715' ? `<p class="muted">Cover of ${whole(Number(calc.sum))} continues for life after maturity.</p>` : ''}
+      ${q.maturity == null ? '' : `<div class="actions"><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(quoteText(q))}">Share on WhatsApp</a></div>`}
+    </section>
+    <p class="fine">${premiumNote} For a healthy person, without riders. ${calc.bonus === '' ? 'Bonus uses the rates LIC declared in 2021 for the earlier version of this plan, so enter the current rate if you have it.' : 'Bonus uses the rate you entered.'} Bonuses are not guaranteed.</p>`;
+}
+
+function quoteText(q) {
+  const about = q.source === 'estimate' ? 'about ' : '';
+  const p = PLANS[calc.plan];
+  return [`LIC ${p.name} (${calc.plan})`, `Age ${calc.age}, sum assured ${whole(Number(calc.sum))}`,
+    `Premium: ${about}${whole(q.instalment)} ${calc.mode}, for ${q.paying} years`, `Total paid: ${about}${whole(q.paid)}`,
+    ...(q.income ? [`Income: ${whole(q.income)} every year from age ${q.incomeFrom}`] : []),
+    `Estimated maturity at age ${q.maturityAge}: about ${whole(q.maturity)}`,
+    '', 'This is an estimate. Bonuses are not guaranteed, and LIC confirms the final premium.',
+    ...(profile().name ? ['', profile().name] : [])].join('\n');
+}
+
 function settingsScreen() {
   const p = profile();
   const action = (act, title, text) => `<button class="item" data-act="${act}"><b>${title}</b><small>${text}</small></button>`;
@@ -405,12 +468,12 @@ function settingsScreen() {
 
 function render() {
   const [view, id, item] = location.hash.slice(1).split('/');
-  const screen = { clients: clientsScreen, client: clientScreen, reports: reportsScreen, settings: settingsScreen, lapsed: lapsedScreen, paidup: paidupScreen, inforce: inforceScreen, maturing: maturingScreen, late: lateScreen, list: listScreen }[view] ?? dueScreen;
+  const screen = { clients: clientsScreen, client: clientScreen, reports: reportsScreen, calculator: calculatorScreen, settings: settingsScreen, lapsed: lapsedScreen, paidup: paidupScreen, inforce: inforceScreen, maturing: maturingScreen, late: lateScreen, list: listScreen }[view] ?? dueScreen;
   app.innerHTML = screen(id, item);
   const name = profile().name || 'Set up profile';
   document.querySelector('#who').innerHTML = `<span class="avatar small" aria-hidden="true">${esc(profile().name ? initials(name) : '+')}</span><span>${esc(name)}</span>`;
   document.querySelector('#gear').toggleAttribute('aria-current', view === 'settings');
-  const current = view === 'client' ? 'clients' : view === 'list' ? 'reports' : ['clients', 'reports', 'settings'].includes(view) ? view : 'due';
+  const current = view === 'client' ? 'clients' : view === 'list' ? 'reports' : ['clients', 'reports', 'calculator', 'settings'].includes(view) ? view : 'due';
   for (const a of tabs.children) a.toggleAttribute('aria-current', a.hash === '#' + current);
 }
 
@@ -719,10 +782,23 @@ for (const type of ['pointerover', 'focusin', 'click']) document.addEventListene
   if (mark) mark.closest('.chart').querySelector('output').innerHTML = readout(mark.dataset.tip, mark.dataset.href);
 });
 document.addEventListener('input', e => {
+  const form = e.target.closest('#calc');
+  if (form) {
+    calc = { ...calc, ...Object.fromEntries(new FormData(form)) };
+    if (e.target.name === 'plan') {
+      const { paying } = PLANS[calc.plan];
+      if (paying && !paying[calc.term]) calc.term = Object.keys(paying).at(-1);
+      Object.assign(calc, { premium: '', bonus: '', fab: '' }); // those belonged to the other plan
+      render();
+      document.querySelector('#calc [name=plan]').focus();
+    } else document.querySelector('#quote').innerHTML = quoteView();
+    return;
+  }
   if (e.target.id !== 'search') return;
   search = e.target.value;
   document.querySelector('#rows').innerHTML = clientRows();
 });
+document.addEventListener('submit', e => { if (e.target.id === 'calc') e.preventDefault(); });
 document.addEventListener('change', e => {
   const handler = { file: restoreBackup, pdf: importPdfs }[e.target.id];
   if (!handler || !e.target.files[0]) return;

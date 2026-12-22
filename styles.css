@@ -69,6 +69,9 @@ a.stat.maturing { border-color: #c3d0ee; }
 .stats > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 .paidup .badge { background: #eceeeb; color: var(--muted); }
 .claim { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 10px 0 0; font-size: .9rem; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.pair label { display: flex; flex-direction: column; justify-content: flex-end; }
+#calc details { margin: 4px 0 0; }
 fieldset { border: 0; padding: 0; margin: 0 0 12px; }
 legend { font-size: .85rem; font-weight: 500; margin-bottom: 8px; }
 fieldset label.check { min-height: 40px; margin: 0; font-size: 1rem; font-weight: 400; }

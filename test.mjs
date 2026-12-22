@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { addMonths, nextDueAfterPayment, dueStatus, inForce, report, financialYear, daysToAnniversary, waNumber, makeBackup, planRestore } from './logic.js';
 import { parseRegister, planImport } from './import.js';
+import { PLANS, quote } from './calc.js';
 
 assert.equal(addMonths('2026-01-31', 1), '2026-02-28');
 assert.equal(nextDueAfterPayment({ mode: 'monthly', next_due: '2026-02-28', start_date: '2025-01-31' }), '2026-03-31');
@@ -149,5 +150,23 @@ assert.deepEqual([credited.policies[0].commissions, credited.unknown.map(r => r.
   assert.equal(rows[0].policy_no, '123456789');
   const fixed = planImport(rows, { clients: [{ id: 'c', name: 'Some Name' }], policies: [{ id: 'p', client_id: 'c', policy_no: '123456789Test Message' }] });
   assert.deepEqual([fixed.added.policies, fixed.updated, fixed.policies[0].id, fixed.policies[0].policy_no], [0, 1, 'p', '123456789']);
+}
+// Calculator: LIC's brochure samples must come back to the rupee, and so must the rebates.
+{
+  for (const [plan, p] of Object.entries(PLANS)) for (const [age, row] of Object.entries(p.sample)) row.forEach((premium, i) => {
+    const term = p.columns[i], q = quote({ plan, age: Number(age), term, sum: 200000, mode: 'yearly' });
+    if (q.error) return; // published, but outside the plan's own limits
+    assert.deepEqual([q.instalment, q.source], [premium, 'brochure'], plan + '/' + age + '/' + term);
+  });
+  const q = quote({ plan: '715', age: 30, term: 25, sum: 1000000, mode: 'yearly' });
+  assert.deepEqual([q.instalment, q.paid, q.maturity], [45049, 1126225, 2150000]); // (50.05 x 0.98 - 4) x 1000; 10 lakh + 46 x 1000 x 25
+  assert.equal(quote({ plan: '715', age: 30, term: 25, sum: 200000, mode: 'quarterly' }).instalment, 2503); // no rebate: 50.05 x 200 / 4
+  const u = quote({ plan: '745', age: 30, term: 20, sum: 200000, mode: 'yearly' });
+  assert.deepEqual([u.income, u.incomeFrom, u.incomeYears, u.maturityAge, u.maturity], [16000, 50, 50, 100, 200000 + 52 * 200 * 70]);
+  const between = quote({ plan: '736', age: 35, term: 21, sum: 200000, mode: 'yearly' });
+  assert.ok(between.source === 'estimate' && between.instalment > 11701 && between.instalment < 12054);
+  assert.equal(quote({ plan: '715', age: 45, term: 30, sum: 200000, mode: 'yearly' }).instalment, null); // nothing published to work from
+  assert.equal(quote({ plan: '715', age: 45, term: 30, sum: 200000, mode: 'yearly', premium: 9000 }).paid, 270000);
+  for (const bad of [{ age: 51 }, { age: 45, term: 31 }, { sum: 150000 }, { sum: 460000 }, { age: NaN }]) assert.ok(quote({ plan: '715', age: 30, term: 25, sum: 200000, mode: 'yearly', ...bad }).error);
 }
 console.log('all checks passed');
