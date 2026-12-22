@@ -77,8 +77,8 @@ export function parseRegister(pages) {
 
 const nameKey = name => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const CLIENT = ['id', 'name', 'phone', 'dob', 'address', 'notes'];
-const POLICY = ['id', 'client_id', 'policy_no', 'plan', 'sum_assured', 'premium', 'mode', 'start_date', 'maturity_date', 'next_due', 'closed', 'claims', 'lapsed_on', 'commissions'];
-const pick = (row, fields) => Object.fromEntries(fields.map(f => [f, row[f] ?? null]));
+const POLICY = ['id', 'client_id', 'policy_no', 'plan', 'sum_assured', 'premium', 'mode', 'start_date', 'maturity_date', 'next_due', 'closed', 'claims', 'lapsed_on', 'commissions', 'reminders'];
+const pick = (row, fields) => Object.fromEntries(fields.map(f => [f, row[f] ?? (f === 'reminders' ? [] : null)])); // that column is never empty
 
 // What to write so the saved data matches the register. Nothing is deleted, and details
 // added in the app (notes, birthday, closed) are kept.

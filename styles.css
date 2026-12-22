@@ -68,6 +68,8 @@ a.stat.maturing { border-color: #c3d0ee; }
 .matured .badge { background: #e6ecfa; color: #2a4a8f; }
 .stats > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 .paidup .badge { background: #eceeeb; color: var(--muted); }
+.reminded { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 24px; margin: 8px 0 0; font-size: .85rem; font-weight: 500; color: var(--brand-2); }
+.chase { margin: 16px 0 12px; }
 .claim { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 10px 0 0; font-size: .9rem; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .pair label { display: flex; flex-direction: column; justify-content: flex-end; }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { addMonths, nextDueAfterPayment, dueStatus, inForce, report, financialYear, daysToAnniversary, waNumber, makeBackup, planRestore } from './logic.js';
+import { withReminder, remindedThisWeek, addMonths, nextDueAfterPayment, dueStatus, inForce, report, financialYear, daysToAnniversary, waNumber, makeBackup, planRestore } from './logic.js';
 import { parseRegister, planImport } from './import.js';
 import { PLANS, quote } from './calc.js';
 
@@ -168,5 +168,23 @@ assert.deepEqual([credited.policies[0].commissions, credited.unknown.map(r => r.
   assert.equal(quote({ plan: '715', age: 45, term: 30, sum: 200000, mode: 'yearly' }).instalment, null); // nothing published to work from
   assert.equal(quote({ plan: '715', age: 45, term: 30, sum: 200000, mode: 'yearly', premium: 9000 }).paid, 270000);
   for (const bad of [{ age: 51 }, { age: 45, term: 31 }, { sum: 150000 }, { sum: 460000 }, { age: NaN }]) assert.ok(quote({ plan: '715', age: 30, term: 25, sum: 200000, mode: 'yearly', ...bad }).error);
+}
+// Reminders: one per day and way, for one due date, kept through backups and imports.
+{
+  const p = { id: 'p', client_id: 'c', policy_no: '123456789', premium: 100, mode: 'yearly', start_date: '2020-12-28', next_due: '2026-12-28' };
+  p.reminders = withReminder(p, 'whatsapp', p.next_due, '2026-12-15');
+  p.reminders = withReminder(p, 'whatsapp', p.next_due, '2026-12-15');
+  assert.equal(p.reminders.length, 1);
+  assert.deepEqual(['2026-12-21', '2026-12-22'].map(day => remindedThisWeek(p, p.next_due, day)), [true, false]);
+  assert.equal(remindedThisWeek(p, '2027-12-28', '2026-12-16'), false); // paid: the next premium starts afresh
+  let many = {}; for (let i = 1; i <= 28; i++) many = { reminders: withReminder(many, 'call', 'x', '2026-02-' + String(i).padStart(2, '0')) };
+  assert.deepEqual([many.reminders.length, many.reminders.at(-1).date], [20, '2026-02-28']);
+  const now = { clients: [{ id: 'c', name: 'Some Name' }], policies: [p] };
+  assert.deepEqual(planRestore(makeBackup(now), now).policies[0].reminders, p.reminders);
+  const old = makeBackup(now); delete old.policies[0].reminders;
+  assert.deepEqual(planRestore(old, now).policies[0].reminders, p.reminders);
+  const row = { name: 'Some Name', policy_no: '123456789', premium: 100, mode: 'yearly', start_date: '2020-12-28', next_due: '2027-12-28' };
+  assert.deepEqual(planImport([row], now).policies[0].reminders, p.reminders);
+  assert.deepEqual(planImport([{ ...row, policy_no: '987654321' }], now).policies[0].reminders, []);
 }
 console.log('all checks passed');

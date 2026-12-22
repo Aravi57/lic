@@ -1,7 +1,7 @@
 import { cloudStore } from './store.js';
 import { readPdf, parseRegister, planImport, readHeading, classify, policyNumbers, planStatus, parseCommission, planCommission, parseDueList, planDue, REPORTS } from './import.js';
 import { PLANS, quote } from './calc.js';
-import { iso, daysBetween, dueStatus, inForce, report, premiumsDone, CLAIMS, endsPolicy, withCommission, commissionIn, commissionMonths, nextDueAfterPayment, daysToAnniversary, waNumber, makeBackup, planRestore, MONTHS } from './logic.js';
+import { iso, daysBetween, dueStatus, inForce, report, premiumsDone, CLAIMS, endsPolicy, withCommission, commissionIn, commissionMonths, withReminder, remindersAbout, remindedThisWeek, nextDueAfterPayment, daysToAnniversary, waNumber, makeBackup, planRestore, MONTHS } from './logic.js';
 
 const app = document.querySelector('#app');
 const bar = document.querySelector('#bar');
@@ -98,12 +98,30 @@ function newPasswordScreen() {
 }
 
 // ---------- screens ----------
-function contact(c, message) {
+// With a policy and the date the message is about, tapping either button is noted as a reminder.
+function contact(c, message, p, about) {
   const wa = waNumber(c.phone);
   if (!wa) return '';
-  return `<a class="btn" href="tel:+${wa}">Call</a>
-    <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(message + signature())}">WhatsApp</a>`;
+  const note = how => p ? `data-remind="${how}" data-id="${esc(p.id)}" data-about="${esc(about)}"` : '';
+  return `<a class="btn" ${note('call')} href="tel:+${wa}">Call</a>
+    <a class="btn wa" ${note('whatsapp')} target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(message + signature())}">WhatsApp</a>`;
 }
+
+const HOW = { whatsapp: 'WhatsApp', call: 'Call' };
+const ago = day => { const n = daysBetween(day, today()); return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n < 30 ? `${n} days ago` : `on ${date(day)}`; };
+function reminderLine(p, about) {
+  const list = remindersAbout(p, about), last = list.at(-1);
+  if (!last) return '';
+  return `<p class="reminded"><span>${last.how === 'call' ? 'Called' : 'WhatsApp opened'} ${ago(last.date)}${list.length > 1 ? ` · ${list.length} reminders` : ''}</span>
+    ${last.date === today() ? `<button class="link" data-act="unremind" data-id="${esc(p.id)}" data-index="${p.reminders.lastIndexOf(last)}">Undo</button>` : ''}</p>`;
+}
+
+// Hides policies already reminded in the last 7 days, on the lists worth chasing.
+let onlyUnreminded = false;
+const needsReminder = p => !remindedThisWeek(p, p.next_due, today());
+const chase = list => onlyUnreminded ? list.filter(needsReminder) : list;
+const chaseToggle = list => list.length ? `<label class="check chase"><input type="checkbox" id="chase" ${onlyUnreminded ? 'checked' : ''}> Show only not reminded in 7 days (${list.filter(needsReminder).length} of ${list.length})</label>` : '';
+const chaseCards = (list, none) => chase(list).map(dueCard).join('') || `<p class="empty">${list.length ? 'Everyone here was reminded in the last 7 days.' : none}</p>`;
 
 const who = (c, line) => `<a class="person" href="#client/${esc(c.id)}">
   <span class="avatar" aria-hidden="true">${esc(initials(c.name))}</span>
@@ -123,7 +141,8 @@ function dueCard(p) {
   return `<article class="card ${status}">
     <div class="split">${who(c, `${esc(p.policy_no)} · ${esc(p.mode)}`)}<strong class="amount">${money(p.premium)}</strong></div>
     <p class="meta"><span class="badge">${when}</span> ${stopped ? unpaid(p) : date(p.next_due)}${p.plan ? ` · plan ${esc(p.plan)}` : ''}</p>
-    <footer>${contact(c, message)}${status === 'paidup' ? '' : `<button class="soft" data-act="paid" data-id="${esc(p.id)}">Mark paid</button>`}</footer>
+    ${reminderLine(p, p.next_due)}
+    <footer>${contact(c, message, p, p.next_due)}${status === 'paidup' ? '' : `<button class="soft" data-act="paid" data-id="${esc(p.id)}">Mark paid</button>`}</footer>
   </article>`;
 }
 
@@ -133,7 +152,7 @@ function dueScreen() {
   const lists = Object.fromEntries(['overdue', 'week', 'month', 'late', 'lapsed', 'paidup'].map(k => [k, byStatus(k)]));
   const soon = [...lists.overdue, ...lists.week, ...lists.month];
   const first = profile().name?.split(' ')[0];
-  const group = (key, title) => lists[key].length ? `<h2>${title}</h2>${lists[key].map(dueCard).join('')}` : '';
+  const group = (key, title) => chase(lists[key]).length ? `<h2>${title}</h2>${chase(lists[key]).map(dueCard).join('')}` : '';
   return `<h1>${first ? `Hello, ${esc(first)}` : 'Premiums due'}</h1>
     ${first ? '' : '<a class="notice" href="#settings">Add your name in Settings. It will sign your WhatsApp messages.</a>'}
     <div class="stats"><a class="stat inforce" href="#inforce"><strong>${data.policies.filter(p => inForce(p, today())).length}</strong>In force ›</a>
@@ -143,8 +162,9 @@ function dueScreen() {
       <a class="stat maturing" href="#maturing"><strong>${maturingWithin(90).length}</strong>Maturing in 3 months ›</a></div>
     ${birthdaySection()}
     ${data.clients.length ? '' : '<div class="panel center"><p>No clients yet.</p><a class="btn primary" href="#settings">Import your policy register</a></div>'}
+    ${chaseToggle(soon)}
     ${group('overdue', 'Overdue, in grace period')}${group('week', 'Next 7 days')}${group('month', 'Next 30 days')}
-    ${data.clients.length && !soon.length ? '<p class="empty">Nothing due in the next 30 days.</p>' : ''}`;
+    ${data.clients.length && !chase(soon).length ? `<p class="empty">${soon.length ? 'Everyone here was reminded in the last 7 days.' : 'Nothing due in the next 30 days.'}</p>` : ''}`;
 }
 
 function lateScreen() {
@@ -152,7 +172,7 @@ function lateScreen() {
   return `<a class="back" href="#due">← Due</a>
     <h1>Late policies <span class="muted">${list.length}</span></h1>
     <p class="muted">The grace period is over, but they have not lapsed yet. Most recently due first.</p>
-    ${list.map(dueCard).join('') || '<p class="empty">No late policies.</p>'}`;
+    ${chaseToggle(list)}${chaseCards(list, 'No late policies.')}`;
 }
 
 // Most recently lapsed first: those are the easiest to revive.
@@ -161,7 +181,7 @@ function lapsedScreen() {
   return `<a class="back" href="#due">← Due</a>
     <h1>Lapsed policies <span class="muted">${list.length}</span></h1>
     <p class="muted">Premium unpaid for 6 months to 5 years. These can still be revived.</p>
-    ${list.map(dueCard).join('') || '<p class="empty">No lapsed policies.</p>'}`;
+    ${chaseToggle(list)}${chaseCards(list, 'No lapsed policies.')}`;
 }
 
 function paidupScreen() {
@@ -169,7 +189,7 @@ function paidupScreen() {
   return `<a class="back" href="#due">← Due</a>
     <h1>Paid up policies <span class="muted">${list.length}</span></h1>
     <p class="muted">Premium unpaid for 5 years or more from the due date.</p>
-    ${list.map(dueCard).join('') || '<p class="empty">No paid up policies.</p>'}`;
+    ${chaseToggle(list)}${chaseCards(list, 'No paid up policies.')}`;
 }
 
 const unpaid = p => p.lapsed_on ? `Listed as lapsed on ${date(p.lapsed_on)}` : `Unpaid since ${date(p.next_due)}`;
@@ -263,7 +283,7 @@ function clientScreen(id) {
         ${detail('Started', date(p.start_date))}${detail('Next due', date(p.next_due))}${detail('Matures', date(p.maturity_date))}</dl>
       ${(p.claims ?? []).map((claim, i) => `<p class="claim"><span><b>${esc(CLAIMS[claim.type] ?? 'Claim')}</b> · ${date(claim.date)}</span>
         <button class="link" data-act="unclaim" data-id="${esc(p.id)}" data-index="${i}">Remove</button></p>`).join('')}
-      ${commissionLines(p)}
+      ${commissionLines(p)}${reminderHistory(p)}
       <footer>${p.claims?.length ? '' : `<button class="soft" data-act="claim" data-id="${esc(p.id)}">Claim</button>`}<button data-act="commission" data-id="${esc(p.id)}">Commission</button><button data-act="policy" data-client="${esc(id)}" data-id="${esc(p.id)}">Edit</button></footer>
     </article>`; }).join('') || '<p class="empty">No policies yet.</p>'}`;
 }
@@ -279,7 +299,8 @@ function maturityCard({ p, c, days }) {
   return `<article class="card ${lapsed ? 'lapsed' : 'matured'}">
     <div class="split">${who(c, esc(p.policy_no))}<strong class="amount">${p.sum_assured ? `${money(p.sum_assured)}<small>sum assured</small>` : ''}</strong></div>
     <p class="meta"><span class="badge">${days === 0 ? 'Today' : `In ${plural(days, 'day')}`}</span> Matures ${date(p.maturity_date)}${lapsed ? ' · lapsed, check before calling' : ''}</p>
-    <footer>${contact(c, message)}</footer>
+    ${reminderLine(p, p.maturity_date)}
+    <footer>${contact(c, message, p, p.maturity_date)}</footer>
   </article>`;
 }
 
@@ -546,6 +567,22 @@ function commissionLines(p) {
     .map(c => `<tr><td>${monthName(c.month, { month: 'short', year: 'numeric' })}</td><td>${money(c.amount)}</td></tr>`).join('')}</tbody></table></details>`;
 }
 
+// ---------- reminders ----------
+function reminderHistory(p) {
+  if (!p.reminders?.length) return '';
+  return `<details class="numbers commission"><summary>Reminders: ${p.reminders.length}</summary><table><tbody>${p.reminders
+    .map((r, i) => `<tr><td>${date(r.date)}</td><td>${HOW[r.how] ?? ''}</td><td><button class="link" data-act="unremind" data-id="${esc(p.id)}" data-index="${i}">Remove</button></td></tr>`).reverse().join('')}</tbody></table></details>`;
+}
+
+async function saveReminders(id, change) {
+  const p = data.policies.find(x => x.id === id);
+  const before = p.reminders ?? [];
+  p.reminders = change(p); // kept at once, so a second tap builds on the first
+  try { await store.save('policies', { id, reminders: p.reminders }); }
+  catch (err) { p.reminders = before; throw err; }
+  finally { render(); }
+}
+
 function commissionForm(p) {
   const month = today().slice(0, 7);
   sheet.innerHTML = `<form><h2>Commission on policy ${esc(p.policy_no)}</h2>
@@ -750,6 +787,7 @@ document.addEventListener('click', async e => {
     if (act === 'commission') commissionForm(data.policies.find(p => p.id === id));
     if (act === 'claim') claimForm(data.policies.find(p => p.id === id));
     if (act === 'unclaim') await removeClaim(data.policies.find(p => p.id === id), Number(el.dataset.index));
+    if (act === 'unremind') await saveReminders(id, p => p.reminders.filter((_, i) => i !== Number(el.dataset.index)));
     if (act === 'paid') {
       const p = data.policies.find(p => p.id === id);
       const next = nextDueAfterPayment(p);
@@ -776,6 +814,13 @@ document.addEventListener('submit', async e => {
   } catch (err) { toast(explain(err)); }
   button.disabled = false;
 });
+// The link still opens WhatsApp or the dialler; this only notes it.
+document.addEventListener('click', e => {
+  const link = e.target.closest('[data-remind]');
+  if (!link) return;
+  const { remind, id, about } = link.dataset;
+  saveReminders(id, p => withReminder(p, remind, about, today())).catch(() => toast('This reminder could not be noted. Check your internet.'));
+});
 // Chart readout: hover, keyboard focus or tap.
 for (const type of ['pointerover', 'focusin', 'click']) document.addEventListener(type, e => {
   const mark = e.target.closest?.('[data-tip]');
@@ -800,6 +845,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('submit', e => { if (e.target.id === 'calc') e.preventDefault(); });
 document.addEventListener('change', e => {
+  if (e.target.id === 'chase') { onlyUnreminded = e.target.checked; render(); return document.querySelector('#chase')?.focus(); }
   const handler = { file: restoreBackup, pdf: importPdfs }[e.target.id];
   if (!handler || !e.target.files[0]) return;
   handler(e.target.id === 'pdf' ? [...e.target.files] : e.target.files[0]); // a copy: clearing the input empties its list

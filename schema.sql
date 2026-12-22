@@ -52,3 +52,6 @@ alter table public.la_policies add column lapsed_on date;
 
 -- Commission received on a policy, one entry a month: [{"month": "2026-12", "amount": 250}]
 alter table public.la_policies add column commissions jsonb not null default '[]'::jsonb check (jsonb_typeof(commissions) = 'array');
+
+-- Reminders sent about a policy: [{"date": "2026-12-22", "how": "whatsapp", "about": "2027-01-05"}]
+alter table public.la_policies add column reminders jsonb not null default '[]'::jsonb check (jsonb_typeof(reminders) = 'array');

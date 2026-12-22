@@ -184,9 +184,17 @@ export function waNumber(phone) {
   return digits.length > 10 ? digits : null;
 }
 
+// ---------- reminders ----------
+// Each is { date, how: 'whatsapp' | 'call', about }, where about is the due (or maturity) date it was
+// for. Once a premium is paid the due date moves on, so the policy counts as not reminded again.
+export const withReminder = (p, how, about, date) => [
+  ...(p.reminders ?? []).filter(r => !(r.date === date && r.how === how && r.about === about)), { date, how, about }].slice(-20);
+export const remindersAbout = (p, about) => (p.reminders ?? []).filter(r => r.about === about);
+export const remindedThisWeek = (p, about, today) => remindersAbout(p, about).some(r => daysBetween(r.date, today) < 7);
+
 // ---------- backup and restore ----------
 const CLIENT_FIELDS = ['name', 'phone', 'dob', 'address', 'notes'];
-const POLICY_FIELDS = ['claims', 'policy_no', 'plan', 'sum_assured', 'premium', 'mode', 'start_date', 'maturity_date', 'next_due', 'closed', 'lapsed_on', 'commissions'];
+const POLICY_FIELDS = ['claims', 'policy_no', 'plan', 'sum_assured', 'premium', 'mode', 'start_date', 'maturity_date', 'next_due', 'closed', 'lapsed_on', 'commissions', 'reminders'];
 const pick = (row, fields) => Object.fromEntries(fields.map(f => [f, row[f] ?? null]));
 
 export function makeBackup(data, now = new Date()) {
@@ -234,8 +242,9 @@ export function planRestore(backup, current) {
     const claims = Array.isArray(p.claims) ? p.claims : match?.claims ?? [];
     // Likewise for a backup made before commission was recorded.
     const commissions = Array.isArray(p.commissions) ? p.commissions : match?.commissions ?? [];
+    const reminders = Array.isArray(p.reminders) ? p.reminders : match?.reminders ?? [];
     const lapsed_on = p.lapsed_on === undefined ? match?.lapsed_on ?? null : p.lapsed_on;
-    return { id: target(match), client_id: ids.get(p.client_id), ...pick(p, POLICY_FIELDS), claims, lapsed_on, commissions, closed: Boolean(p.closed) };
+    return { id: target(match), client_id: ids.get(p.client_id), ...pick(p, POLICY_FIELDS), claims, lapsed_on, commissions, reminders, closed: Boolean(p.closed) };
   });
   return { clients, policies, added, updated };
 }
